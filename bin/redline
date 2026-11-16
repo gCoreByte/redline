@@ -1,0 +1,161 @@
+#!/usr/bin/env node
+'use strict';
+
+const { execFile } = require('node:child_process');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const gitLib = require('../lib/git');
+const store = require('../lib/store');
+const { createServer } = require('../lib/server');
+const { loadConfig } = require('../lib/config');
+
+const HELP = `redline: review git changes locally and leave comments for Claude Code
+
+Usage
+  redline [repo-path] [--port 4711] [--context 3] [--no-open]
+      Start the review UI for the repository's uncommitted changes (defaults to the current directory).
+  redline [repo-path] --base <branch>
+      Review everything on this branch since it left <branch>, including uncommitted changes.
+  redline [repo-path] --commit <sha>
+      Review a single commit.
+
+  redline list [--json [--all]]
+      Print the open review comments as Markdown (the same text as .redline/REVIEW.md).
+  redline resolve <id>...       Mark comments as resolved.
+  redline reopen <id>...        Mark comments as open again.
+  redline reply <id> <text>     Add a reply to a comment (author: claude, or --as <name>).
+  redline path                  Print the path of .redline/REVIEW.md.
+
+All subcommands accept -C <repo-path> to run against another repository.
+Comments are stored in <repo>/.redline/, which is added to .git/info/exclude.
+`;
+
+function parseArgs(argv) {
+  const opts = { _: [], port: 4711, context: 3, open: true, all: false, json: false, as: 'claude', cwd: process.cwd() };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--port' || a === '-p') opts.port = Number(argv[++i]);
+    else if (a === '--context' || a === '-U') opts.context = Number(argv[++i]);
+    else if (a === '--no-open') opts.open = false;
+    else if (a === '--all') opts.all = true;
+    else if (a === '--json') opts.json = true;
+    else if (a === '--as') opts.as = argv[++i];
+    else if (a === '--base') opts.compare = { mode: 'branch', ref: argv[++i] };
+    else if (a === '--commit') opts.compare = { mode: 'commit', ref: argv[++i] };
+    else if (a === '-C') opts.cwd = path.resolve(argv[++i]);
+    else if (a === '-h' || a === '--help') opts.help = true;
+    else opts._.push(a);
+  }
+  if (!Number.isInteger(opts.port) || opts.port < 0 || opts.port > 65535) fail('--port must be a number from 0 to 65535');
+  if (!Number.isInteger(opts.context) || opts.context < 0) fail('--context must be a non-negative number');
+  return opts;
+}
+
+function fail(message) {
+  console.error(`redline: ${message}`);
+  process.exit(1);
+}
+
+async function resolveRoot(cwd) {
+  try {
+    return await gitLib.repoRoot(cwd);
+  } catch {
+    return fail(`${cwd} is not inside a git repository`);
+  }
+}
+
+async function serve(opts) {
+  const target = opts._[0] ? path.resolve(opts._[0]) : opts.cwd;
+  const stat = await fs.stat(target).catch(() => null);
+  if (!stat || !stat.isDirectory()) fail(`${target} is not a directory`);
+  const root = await resolveRoot(target);
+  const { listen, cleanup } = createServer({
+    root,
+    context: opts.context,
+    compare: opts.compare || { mode: 'worktree', ref: null },
+    config: loadConfig(),
+  });
+  let started;
+  try {
+    started = await listen(opts.port);
+  } catch (err) {
+    fail(err.message);
+  }
+  const { url, info } = started;
+  process.on('exit', cleanup);
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit(0));
+  console.log(`redline is reviewing ${root} (${info.label})`);
+  console.log(`  UI:       ${url}`);
+  console.log(`  Comments: ${store.storePaths(root).review}`);
+  console.log('Press Ctrl+C to stop.');
+  if (opts.open) execFile(process.platform === 'darwin' ? 'open' : 'xdg-open', [url], () => {});
+}
+
+async function withData(opts, fn) {
+  const root = await resolveRoot(opts.cwd);
+  const data = await store.load(root);
+  const info = await gitLib.repoInfo(root, data.compare).catch(() => gitLib.repoInfo(root));
+  const changed = await fn(data, info, root);
+  if (changed) await store.save(root, data, info);
+}
+
+function requireIds(ids) {
+  if (!ids.length) fail('give at least one comment id');
+}
+
+async function setStatus(opts, status) {
+  const ids = opts._.slice(1);
+  requireIds(ids);
+  await withData(opts, (data) => {
+    for (const id of ids) {
+      const c = store.findComment(data, id);
+      if (!c) fail(`no comment with id ${id}`);
+      c.status = status;
+      c.updatedAt = new Date().toISOString();
+    }
+    console.log(`${status === 'resolved' ? 'Resolved' : 'Reopened'}: ${ids.join(', ')}`);
+    return true;
+  });
+}
+
+async function main() {
+  const opts = parseArgs(process.argv.slice(2));
+  if (opts.help) return console.log(HELP);
+  const [cmd] = opts._;
+
+  switch (cmd) {
+    case 'list':
+      return withData(opts, async (data, info) => {
+        const changed = await store.reconcile(info, data);
+        const shown = opts.all ? data : { ...data, comments: data.comments.filter((c) => c.status !== 'resolved') };
+        console.log(opts.json ? JSON.stringify(shown.comments, null, 2) : store.renderMarkdown(data, info));
+        return changed;
+      });
+    case 'resolve':
+      return setStatus(opts, 'resolved');
+    case 'reopen':
+      return setStatus(opts, 'open');
+    case 'reply': {
+      const [, id, ...words] = opts._;
+      const text = words.join(' ').trim();
+      if (!id || !text) fail('usage: redline reply <id> <text>');
+      return withData(opts, (data) => {
+        const c = store.findComment(data, id);
+        if (!c) fail(`no comment with id ${id}`);
+        c.replies = c.replies || [];
+        c.replies.push({ author: opts.as, body: text, at: new Date().toISOString() });
+        c.updatedAt = new Date().toISOString();
+        console.log(`Replied to ${id}`);
+        return true;
+      });
+    }
+    case 'path':
+      return console.log(store.storePaths(await resolveRoot(opts.cwd)).review);
+    case 'help':
+      return console.log(HELP);
+    default:
+      return serve(opts);
+  }
+}
+
+main().catch((err) => fail(err.message));

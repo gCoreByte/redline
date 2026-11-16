@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="redline-token" content="__REDLINE_TOKEN__">
+  <title>redline · history</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/common.js" defer></script>
+  <script src="/history.js" defer></script>
+</head>
+<body class="history-page">
+  <header class="topbar">
+    <div class="brand"><span class="mark" aria-hidden="true"></span>redline</div>
+    <div class="repo"><strong>Review history</strong> <span class="dim">across all repositories</span></div>
+    <div class="grow"></div>
+    <a class="ghost-link" href="/">← Back to the review</a>
+  </header>
+  <main>
+    <div class="history-grid">
+      <div>
+        <div class="history-tools">
+          <input type="search" id="h-filter" placeholder="Search past comments" autocomplete="off" spellcheck="false">
+          <select id="h-repo"><option value="">All repositories</option></select>
+        </div>
+        <div id="h-list"><div class="empty">Loading…</div></div>
+      </div>
+      <aside class="panel patterns">
+        <h2>Recurring feedback</h2>
+        <div class="patterns-body" id="p-body"></div>
+        <ol class="claude-log" id="p-log"></ol>
+        <div class="draft-actions">
+          <span class="hint" id="p-hint"></span>
+          <span class="grow"></span>
+          <button class="primary" id="p-run">Summarize with Claude</button>
+        </div>
+      </aside>
+    </div>
+  </main>
+  <div class="toast" id="toast" role="status" hidden></div>
+</body>
+</html>

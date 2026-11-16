@@ -1,0 +1,4 @@
+node_modules/
+.redline/
+menubar/build/
+.DS_Store

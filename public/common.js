@@ -1,0 +1,133 @@
+'use strict';
+
+(() => {
+  const TOKEN = document.querySelector('meta[name="redline-token"]').content;
+
+  async function api(method, url, body) {
+    const headers = { 'X-Redline-Token': TOKEN };
+    if (body) headers['Content-Type'] = 'application/json';
+    const res = await fetch(url, { method, headers, body: body ? JSON.stringify(body) : undefined });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+    return data;
+  }
+
+  function esc(value) {
+    return String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  }
+
+  function inline(text) {
+    return esc(text)
+      .replace(/`([^`\n]+)`/g, '<code>$1</code>')
+      .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+  }
+
+  function suggestionHtml(code, comment) {
+    const before = comment?.side === 'new' && comment.snippet?.length && !comment.outdated ? comment.snippet : [];
+    const rows = [
+      ...before.map((l) => `<tr class="del"><td class="sign">-</td><td>${esc(l)}</td></tr>`),
+      ...code.split('\n').map((l) => `<tr class="add"><td class="sign">+</td><td>${esc(l)}</td></tr>`),
+    ];
+    return `<div class="suggestion"><div class="sg-head">Suggested change</div><table>${rows.join('')}</table></div>`;
+  }
+
+  function renderText(text, comment) {
+    let out = '';
+    let last = 0;
+    for (const m of text.matchAll(/```([^\n`]*)\n([\s\S]*?)(?:```|$)/g)) {
+      out += inline(text.slice(last, m.index).replace(/\n$/, ''));
+      const code = m[2].replace(/\n$/, '');
+      out += m[1].trim() === 'suggestion' ? suggestionHtml(code, comment) : `<pre>${esc(code)}</pre>`;
+      last = m.index + m[0].length;
+      if (text[last] === '\n') last++;
+    }
+    return out + inline(text.slice(last));
+  }
+
+  function renderMarkdown(md) {
+    const out = [];
+    let list = null;
+    let code = null;
+    const closeList = () => {
+      if (list) out.push(`</${list}>`);
+      list = null;
+    };
+    for (const line of md.split('\n')) {
+      if (code !== null) {
+        if (line.startsWith('```')) {
+          out.push(`<pre>${esc(code.join('\n'))}</pre>`);
+          code = null;
+        } else {
+          code.push(line);
+        }
+        continue;
+      }
+      if (line.startsWith('```')) {
+        closeList();
+        code = [];
+        continue;
+      }
+      const h = /^(#{1,4})\s+(.*)$/.exec(line);
+      const ul = /^\s*[-*]\s+(.*)$/.exec(line);
+      const ol = /^\s*\d+\.\s+(.*)$/.exec(line);
+      if (h) {
+        closeList();
+        out.push(`<h${h[1].length + 1}>${inline(h[2])}</h${h[1].length + 1}>`);
+      } else if (ul || ol) {
+        const kind = ul ? 'ul' : 'ol';
+        if (list !== kind) {
+          closeList();
+          out.push(`<${kind}>`);
+          list = kind;
+        }
+        out.push(`<li>${inline((ul || ol)[1])}</li>`);
+      } else if (line.startsWith('>')) {
+        closeList();
+        out.push(`<blockquote>${inline(line.replace(/^>\s?/, ''))}</blockquote>`);
+      } else if (line.trim()) {
+        closeList();
+        out.push(`<p>${inline(line)}</p>`);
+      } else {
+        closeList();
+      }
+    }
+    closeList();
+    if (code !== null) out.push(`<pre>${esc(code.join('\n'))}</pre>`);
+    return out.join('');
+  }
+
+  function ago(iso) {
+    const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
+    if (s < 60) return 'just now';
+    if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+    if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+    return `${Math.floor(s / 86400)}d ago`;
+  }
+
+  function fragment(html) {
+    const t = document.createElement('template');
+    t.innerHTML = html.trim();
+    return t.content.firstElementChild;
+  }
+
+  let toastTimer;
+  function toast(message, ms = 2800) {
+    const el = document.getElementById('toast');
+    el.textContent = message;
+    el.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.hidden = true; }, ms);
+  }
+
+  function claudeLogHtml(entries) {
+    return entries.map((e) => {
+      if (e.t === 'tool') return `<li class="lg-tool"><span class="lg-name">${esc(e.name)}</span> ${esc(e.text)}</li>`;
+      if (e.t === 'error') return `<li class="lg-error">${esc(e.text)}</li>`;
+      if (e.t === 'result') return `<li class="lg-result">${renderMarkdown(e.text)}</li>`;
+      if (e.t === 'info') return `<li class="lg-info">${esc(e.text)}</li>`;
+      return `<li class="lg-text">${renderMarkdown(e.text)}</li>`;
+    }).join('');
+  }
+
+  window.Redline = { api, esc, inline, renderText, renderMarkdown, ago, fragment, toast, claudeLogHtml };
+})();

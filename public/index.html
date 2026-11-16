@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="redline-token" content="__REDLINE_TOKEN__">
+  <title>redline</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/common.js" defer></script>
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="mark" aria-hidden="true"></span>redline</div>
+    <div class="repo" id="repo"></div>
+    <button class="compare-btn" id="btn-compare" title="Choose what to review"></button>
+    <select id="view-select" class="view-select" hidden title="Show all changes, or only what changed since a review round"></select>
+    <div class="grow"></div>
+    <div class="stats" id="stats"></div>
+    <button class="primary" id="btn-claude">Send to Claude</button>
+    <div class="menu-wrap">
+      <button class="ghost icon-btn" id="btn-menu" aria-haspopup="true" aria-expanded="false" title="More actions">⋯</button>
+      <div class="menu" id="menu" hidden>
+        <button data-menu="general">General comment</button>
+        <button data-menu="copy">Copy prompt for Claude</button>
+        <button data-menu="round">Start a new review round</button>
+        <hr>
+        <button data-menu="clear">Clear resolved comments</button>
+        <button data-menu="finish">Finish review and archive comments</button>
+        <hr>
+        <a href="/history" data-menu="history">Review history</a>
+        <button data-menu="reload">Reload diff</button>
+      </div>
+    </div>
+  </header>
+  <div class="banner" id="banner" hidden>
+    <span id="banner-text"></span>
+    <button class="primary sm" id="btn-banner-reload">Reload diff</button>
+  </div>
+  <div class="layout">
+    <nav class="sidebar" aria-label="Changed files">
+      <div class="side-head">
+        <input type="search" id="filter" placeholder="Filter files" autocomplete="off" spellcheck="false">
+        <div class="progress" id="progress"></div>
+      </div>
+      <ul class="file-list" id="file-list"></ul>
+      <div class="side-foot">
+        <span><kbd>j</kbd> <kbd>k</kbd> move between files</span>
+        <span><kbd>Shift</kbd>-click a line number to select a range</span>
+      </div>
+    </nav>
+    <main id="main"><div class="empty">Loading changes…</div></main>
+  </div>
+
+  <div class="popover" id="compare-pop" hidden>
+    <h3>What do you want to review?</h3>
+    <label class="opt">
+      <input type="radio" name="cmp" value="worktree">
+      <span><b>Uncommitted changes</b><small>Staged, unstaged and untracked files against HEAD.</small></span>
+    </label>
+    <label class="opt">
+      <input type="radio" name="cmp" value="branch">
+      <span><b>Everything on this branch</b><small>Since it left <input id="cmp-branch" list="cmp-branches" placeholder="main" autocomplete="off" spellcheck="false">, including uncommitted changes.</small></span>
+    </label>
+    <datalist id="cmp-branches"></datalist>
+    <label class="opt">
+      <input type="radio" name="cmp" value="commit">
+      <span><b>A single commit</b><select id="cmp-commit"></select></span>
+    </label>
+    <div class="pop-actions">
+      <button class="ghost" id="cmp-cancel">Cancel</button>
+      <button class="primary" id="cmp-apply">Compare</button>
+    </div>
+  </div>
+
+  <aside class="drawer" id="claude-panel" hidden aria-label="Claude Code">
+    <header class="drawer-head">
+      <h2>Claude Code</h2>
+      <span class="claude-status" id="claude-status"></span>
+      <span class="grow"></span>
+      <button class="ghost sm" id="claude-close" aria-label="Close panel">✕</button>
+    </header>
+    <div class="drawer-body">
+      <div id="claude-form">
+        <p class="muted">Claude reads the open comments, edits the files in this repository, and resolves or replies to each comment. It can't run other commands. To allow more, add them to <code>claude.allowedTools</code> in <code>~/.config/redline/config.json</code>.</p>
+        <textarea id="claude-instructions" rows="3" placeholder="Extra instructions (optional), e.g. Run the specs for anything you touch."></textarea>
+        <div class="draft-actions">
+          <span class="hint" id="claude-hint"></span>
+          <span class="grow"></span>
+          <button class="primary" id="claude-start">Start</button>
+        </div>
+      </div>
+      <ol class="claude-log" id="claude-log"></ol>
+      <div class="drawer-actions" id="claude-actions"></div>
+    </div>
+  </aside>
+
+  <div class="toast" id="toast" role="status" hidden></div>
+</body>
+</html>
