@@ -1,13 +1,14 @@
 'use strict';
 
 (() => {
-  const { api, esc, renderText, ago, fragment, toast, claudeLogHtml } = window.Redline;
+  const { FEATURES, api, esc, renderText, ago, fragment, toast, claudeLogHtml } = window.Redline;
+  const SET = FEATURES.has('set');
   const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
   const LARGE_FILE_LINES = 1500;
   const EXPAND_STEP = 20;
   const POLL_MS = 3000;
   const CLAUDE_POLL_MS = 1500;
-  const CLAUDE_PROMPT = 'Read .redline/REVIEW.md and address every open review comment in it. After handling a comment, run `redline resolve <id>`. If you disagree or need more information, run `redline reply <id> "<your note>"` instead and leave the comment open.';
+  const CLAUDE_PROMPT = 'Run `redline list` in this repository and address every open review comment it prints. After handling a comment, run `redline resolve <id>`. If you disagree or need more information, run `redline reply <id> "<your note>"` instead and leave the comment open.';
   const STATUS = {
     M: ['M', 'mod', 'Modified'],
     A: ['A', 'add', 'Added'],
@@ -26,6 +27,7 @@
     comments: [],
     viewed: {},
     rounds: [],
+    repos: [],
     since: null,
     claude: null,
     lastRound: null,
@@ -38,13 +40,18 @@
   };
 
   const status = (f) => STATUS[f.status] || [f.status, 'mod', f.status];
-  const isViewed = (f) => state.viewed[f.path] === f.hash;
-  const isCollapsed = (f) => state.collapsed.has(f.path) || (isViewed(f) && !state.expanded.has(f.path));
+  const fkey = (f) => `${f.repoId || ''}\u0000${f.path}`;
+  const ckey = (c) => (c.repoId ? `${c.repoId}/${c.id}` : c.id);
+  const sameFile = (c, f) => c.file === f.path && (c.repoId || '') === (f.repoId || '');
+  const repoApi = (repoId, method, url, body) => (repoId ? api(method, url, body, `/r/${repoId}`) : api(method, url, body));
+  const repoName = (repoId) => state.repos.find((r) => r.id === repoId)?.name || '';
+  const isViewed = (f) => (SET ? state.viewed[f.repoId]?.[f.path] : state.viewed[f.path]) === f.hash;
+  const isCollapsed = (f) => state.collapsed.has(fkey(f)) || (isViewed(f) && !state.expanded.has(fkey(f)));
   const lineCount = (f) => f.hunks.reduce((n, h) => n + h.lines.length, 0);
   const openComments = () => state.comments.filter((c) => c.status !== 'resolved');
-  const fileIndex = (p) => state.files.findIndex((f) => f.path === p);
-  const commentById = (id) => state.comments.find((c) => c.id === id);
-  const openCountFor = (p) => state.comments.filter((c) => c.file === p && c.status !== 'resolved').length;
+  const fileIndexOf = (c) => state.files.findIndex((f) => sameFile(c, f));
+  const commentByKey = (key) => state.comments.find((c) => ckey(c) === key);
+  const openCountFor = (f) => state.comments.filter((c) => sameFile(c, f) && c.status !== 'resolved').length;
   const htmlToText = (html) => {
     const t = document.createElement('template');
     t.innerHTML = html;
@@ -80,7 +87,10 @@
 
   function renderHeader() {
     const { repo, files } = state;
-    $('#repo').innerHTML = `<strong>${esc(repo.name)}</strong> <span class="dim">on</span> <code>${esc(repo.branch)}</code>`;
+    $('#repo').innerHTML = SET
+      ? `<strong>${esc(repo.name)}</strong> <span class="dim">· ${state.repos.length} repositories reviewed together</span>`
+      : `<strong>${esc(repo.name)}</strong> <span class="dim">on</span> <code>${esc(repo.branch)}</code>`;
+    $('#btn-compare').hidden = SET;
     $('#btn-compare').innerHTML = `${esc(repo.label)} <span class="caret">▾</span>`;
     const adds = files.reduce((n, f) => n + f.additions, 0);
     const dels = files.reduce((n, f) => n + f.deletions, 0);
@@ -110,8 +120,9 @@
       .filter(({ f }) => !q || f.path.toLowerCase().includes(q))
       .map(({ f, i }) => {
         const [letter, cls, title] = status(f);
-        const count = openCountFor(f.path);
-        return `<li><a href="#file-${i}" data-act="goto" data-i="${i}" class="${isViewed(f) ? 'is-viewed' : ''}">
+        const count = openCountFor(f);
+        const group = SET && (i === 0 || state.files[i - 1].repoId !== f.repoId) ? `<li class="side-group">${esc(repoName(f.repoId))}</li>` : '';
+        return `${group}<li><a href="#file-${i}" data-act="goto" data-i="${i}" class="${isViewed(f) ? 'is-viewed' : ''}">
           <span class="badge s-${cls}" title="${esc(title)}">${letter}</span>
           <span class="p">${pathHtml(f.path)}</span>
           ${count ? `<span class="ccount" title="${count} open comment${count === 1 ? '' : 's'}">${count}</span>` : ''}
@@ -123,7 +134,7 @@
 
   function renderMain() {
     const general = state.comments.filter((c) => !c.file);
-    const orphans = state.comments.filter((c) => c.file && fileIndex(c.file) === -1);
+    const orphans = state.comments.filter((c) => c.file && fileIndexOf(c) === -1);
     let html = '';
     if (state.since) {
       const r = state.rounds.find((x) => x.n === state.since);
@@ -140,7 +151,13 @@
         ? '<div class="empty"><strong>Nothing changed since this round.</strong></div>'
         : '<div class="empty"><strong>No changes to review.</strong><br>Edit or add files in this repository, then click Reload diff in the ⋯ menu.</div>';
     }
-    state.files.forEach((f, i) => { html += renderFile(f, i); });
+    state.files.forEach((f, i) => {
+      if (SET && (i === 0 || state.files[i - 1].repoId !== f.repoId)) {
+        const r = state.repos.find((x) => x.id === f.repoId);
+        html += `<h2 class="repo-group"><a href="/r/${r.id}/" title="Open this repository on its own">${esc(r.name)}</a> <span class="dim">on</span> <code>${esc(r.branch)}</code> <span class="dim">· ${esc(r.label)}</span></h2>`;
+      }
+      html += renderFile(f, i);
+    });
     $('#main').innerHTML = html;
     placeThreads();
     mountDraft();
@@ -150,7 +167,7 @@
     const [letter, cls, title] = status(f);
     const collapsed = isCollapsed(f);
     const viewed = isViewed(f);
-    const count = openCountFor(f.path);
+    const count = openCountFor(f);
     const big = lineCount(f) > LARGE_FILE_LINES;
     return `<section class="file${viewed ? ' is-viewed' : ''}${collapsed ? ' is-collapsed' : ''}" id="file-${i}" data-i="${i}">
       <header class="file-head">
@@ -172,9 +189,9 @@
   }
 
   function revealedFor(f) {
-    const set = new Set(state.reveal.get(f.path) || []);
+    const set = new Set(state.reveal.get(fkey(f)) || []);
     for (const c of state.comments) {
-      if (c.file === f.path && c.side === 'new' && c.startLine != null && !c.outdated) {
+      if (sameFile(c, f) && c.side === 'new' && c.startLine != null && !c.outdated) {
         for (let n = c.startLine; n <= c.endLine; n++) set.add(n);
       }
     }
@@ -252,9 +269,10 @@
         <div class="r-head"><strong>${esc(r.author)}</strong> <span class="c-time" title="${esc(r.at)}">${ago(r.at)}</span></div>
         <div class="c-body">${renderText(r.body)}</div>
       </div>`).join('');
-    return `<div class="comment${resolved ? ' is-resolved' : ''}${c.outdated ? ' is-outdated' : ''}" data-id="${esc(c.id)}">
+    return `<div class="comment${resolved ? ' is-resolved' : ''}${c.outdated ? ' is-outdated' : ''}" data-id="${esc(ckey(c))}">
       <div class="c-head">
         <span class="c-id" title="Comment id">#${esc(c.id)}</span>
+        ${SET && c.repoId && (showFile || !c.file) ? `<span class="tag">${esc(repoName(c.repoId))}</span>` : ''}
         <span class="c-where">${showFile ? `${esc(c.file)} · ` : ''}${rangeLabel(c)}</span>
         ${c.outdated ? '<span class="tag warn" title="The commented lines changed after this comment was written">Outdated</span>' : ''}
         ${outside ? '<span class="tag">Outside the visible diff</span>' : ''}
@@ -294,7 +312,7 @@
         $('#general-threads')?.append(fragment(commentHtml(c)));
         continue;
       }
-      const i = fileIndex(c.file);
+      const i = fileIndexOf(c);
       if (i === -1) {
         $('#orphan-threads')?.append(fragment(commentHtml(c, { showFile: true })));
         continue;
@@ -326,9 +344,9 @@
 
   function draftHtml(d) {
     const submit = d.kind === 'edit' ? 'Save' : d.kind === 'reply' ? 'Reply' : 'Add comment';
-    const canSuggest = (d.kind === 'line' && d.side === 'new') || (d.kind === 'edit' && commentById(d.id)?.side === 'new' && commentById(d.id)?.startLine != null);
+    const canSuggest = (d.kind === 'line' && d.side === 'new') || (d.kind === 'edit' && commentByKey(d.id)?.side === 'new' && commentByKey(d.id)?.startLine != null);
     return `<div class="draft">
-      <div class="draft-label">${draftLabel(d)}</div>
+      <div class="draft-label">${draftLabel(d)}${SET && d.kind === 'general' ? ` in <select class="draft-repo" aria-label="Repository">${state.repos.map((r) => `<option value="${esc(r.id)}"${r.id === (d.repoId || state.repos[0]?.id) ? ' selected' : ''}>${esc(r.name)}</option>`).join('')}</select>` : ''}</div>
       <textarea rows="4" placeholder="What should Claude change here? Markdown \`code\` and code fences are fine.">${esc(d.text)}</textarea>
       <div class="draft-actions">
         ${canSuggest ? `<button class="ghost sm" data-act="suggest" title="Insert the selected lines as an editable suggestion">± Suggest change</button>` : ''}
@@ -373,7 +391,7 @@
       $('#general-threads')?.append(mounted);
     }
     if (d.kind === 'edit' || d.kind === 'reply') {
-      const el = document.querySelector(`.comment[data-id="${d.id}"]`);
+      const el = document.querySelector(`.comment[data-id="${CSS.escape(d.id)}"]`);
       if (el) {
         if (d.kind === 'edit') el.classList.add('is-editing');
         mounted = fragment(draftHtml(d));
@@ -406,8 +424,8 @@
     const f = next.fileIdx != null ? state.files[next.fileIdx] : null;
     if ((f && isCollapsed(f)) || next.kind === 'general') {
       if (f) {
-        state.collapsed.delete(f.path);
-        state.expanded.add(f.path);
+        state.collapsed.delete(fkey(f));
+        state.expanded.add(fkey(f));
       }
       render();
     } else {
@@ -433,8 +451,8 @@
     let start;
     let end;
     if (d.kind === 'edit') {
-      const c = commentById(d.id);
-      f = state.files[fileIndex(c.file)];
+      const c = commentByKey(d.id);
+      f = state.files[fileIndexOf(c)];
       start = c.startLine;
       end = c.endLine;
     } else {
@@ -462,8 +480,9 @@
     if (!text) return toast('Write a comment first.');
     try {
       if (d.kind === 'edit' || d.kind === 'reply') {
-        const updated = await api('PATCH', `/api/comments/${d.id}`, d.kind === 'edit' ? { body: text } : { reply: text });
-        replaceComment(updated);
+        const c = commentByKey(d.id);
+        const updated = await repoApi(c.repoId, 'PATCH', `/api/comments/${c.id}`, d.kind === 'edit' ? { body: text } : { reply: text });
+        replaceComment(c, updated);
       } else {
         const f = d.fileIdx != null ? state.files[d.fileIdx] : null;
         const payload = { body: text };
@@ -472,7 +491,9 @@
           if (f.oldPath) payload.oldFile = f.oldPath;
         }
         if (d.kind === 'line') Object.assign(payload, { side: d.side, startLine: d.start, endLine: d.end });
-        state.comments.push(await api('POST', '/api/comments', payload));
+        const repoId = f ? f.repoId : (SET ? d.repoId || state.repos[0]?.id : undefined);
+        const created = await repoApi(repoId, 'POST', '/api/comments', payload);
+        state.comments.push(repoId ? { ...created, repoId } : created);
       }
       state.draft = null;
       render();
@@ -482,9 +503,9 @@
     }
   }
 
-  function replaceComment(updated) {
-    const i = state.comments.findIndex((c) => c.id === updated.id);
-    if (i !== -1) state.comments[i] = updated;
+  function replaceComment(old, updated) {
+    const i = state.comments.indexOf(old);
+    if (i !== -1) state.comments[i] = old.repoId ? { ...updated, repoId: old.repoId } : updated;
   }
 
   // ---------- actions ----------
@@ -511,9 +532,9 @@
 
   function expand(fileIdx, from, to) {
     const f = state.files[fileIdx];
-    const set = state.reveal.get(f.path) || new Set();
+    const set = state.reveal.get(fkey(f)) || new Set();
     for (let n = from; n <= to; n++) set.add(n);
-    state.reveal.set(f.path, set);
+    state.reveal.set(fkey(f), set);
     const y = window.scrollY;
     render();
     window.scrollTo(0, y);
@@ -522,15 +543,15 @@
   function toggleFile(i) {
     const f = state.files[i];
     if (isCollapsed(f)) {
-      state.collapsed.delete(f.path);
-      state.expanded.add(f.path);
+      state.collapsed.delete(fkey(f));
+      state.expanded.add(fkey(f));
     } else {
       if (state.draft?.fileIdx === i) {
         if (state.draft.text.trim() && !confirm('Discard the comment you are writing?')) return;
         state.draft = null;
       }
-      state.collapsed.add(f.path);
-      state.expanded.delete(f.path);
+      state.collapsed.add(fkey(f));
+      state.expanded.delete(fkey(f));
     }
     render();
   }
@@ -538,12 +559,13 @@
   async function setViewed(i, viewed) {
     const f = state.files[i];
     try {
-      await api('POST', '/api/viewed', { path: f.path, viewed, hash: f.hash });
+      await repoApi(f.repoId, 'POST', '/api/viewed', { path: f.path, viewed, hash: f.hash });
+      const map = SET ? (state.viewed[f.repoId] ||= {}) : state.viewed;
       if (viewed) {
-        state.viewed[f.path] = f.hash;
-        state.expanded.delete(f.path);
+        map[f.path] = f.hash;
+        state.expanded.delete(fkey(f));
       } else {
-        delete state.viewed[f.path];
+        delete map[f.path];
       }
       render();
       if (viewed) document.getElementById(`file-${i}`)?.scrollIntoView({ block: 'start' });
@@ -553,16 +575,18 @@
     }
   }
 
-  async function commentAction(act, id) {
+  async function commentAction(act, key) {
+    const c = commentByKey(key);
+    if (!c) return;
     try {
       if (act === 'delete') {
-        if (!confirm(`Delete comment #${id}? This can't be undone.`)) return;
-        await api('DELETE', `/api/comments/${id}`);
-        state.comments = state.comments.filter((c) => c.id !== id);
+        if (!confirm(`Delete comment #${c.id}? This can't be undone.`)) return;
+        await repoApi(c.repoId, 'DELETE', `/api/comments/${c.id}`);
+        state.comments = state.comments.filter((x) => x !== c);
       } else {
-        replaceComment(await api('PATCH', `/api/comments/${id}`, { status: act === 'resolve' ? 'resolved' : 'open' }));
+        replaceComment(c, await repoApi(c.repoId, 'PATCH', `/api/comments/${c.id}`, { status: act === 'resolve' ? 'resolved' : 'open' }));
       }
-      if (state.draft?.id === id) state.draft = null;
+      if (state.draft?.id === key) state.draft = null;
       render();
       await syncFingerprint();
     } catch (err) {
@@ -660,7 +684,9 @@
           openDraft({ kind: 'general' });
           break;
         case 'copy':
-          await navigator.clipboard.writeText(CLAUDE_PROMPT);
+          await navigator.clipboard.writeText(SET
+            ? `These review comments cover several repositories:\n${state.repos.map((r) => `- ${r.name}: ${r.root}`).join('\n')}\n\nFor each repository, run \`redline list -C <path>\` and address every open review comment it prints. After handling a comment, run \`redline resolve -C <path> <id>\`. If you disagree or need more information, run \`redline reply -C <path> <id> "<your note>"\` instead and leave the comment open.`
+            : CLAUDE_PROMPT);
           toast('Prompt copied. Paste it into Claude Code in this repository.');
           break;
         case 'round': {
@@ -809,7 +835,7 @@
       case 'expand': return expand(fileIdx, Number(t.dataset.from), Number(t.dataset.to));
       case 'file-comment': return openDraft({ kind: 'file', fileIdx });
       case 'reply': return openDraft({ kind: 'reply', id });
-      case 'edit': return openDraft({ kind: 'edit', id, text: commentById(id).body });
+      case 'edit': return openDraft({ kind: 'edit', id, text: commentByKey(id).body });
       case 'resolve':
       case 'reopen':
       case 'delete':
@@ -830,6 +856,7 @@
     if (e.target.matches('[data-viewed]')) setViewed(Number(e.target.closest('section.file').dataset.i), e.target.checked);
     if (e.target.id === 'view-select') setView(e.target.value ? Number(e.target.value) : null);
     if (e.target.id === 'cmp-commit') document.querySelector('input[name="cmp"][value="commit"]').checked = true;
+    if (e.target.matches('.draft-repo') && state.draft) state.draft.repoId = e.target.value;
   });
 
   document.addEventListener('input', (e) => {
@@ -903,11 +930,12 @@
       state.files = data.files;
       state.comments = data.comments;
       state.viewed = data.viewed || {};
+      state.repos = data.repos || [];
       state.rounds = data.rounds || [];
       state.since = data.view.since;
       state.claude = data.claude;
       if (!state.lastRound && state.rounds.length) state.lastRound = state.rounds[state.rounds.length - 1].n;
-      if (first) state.files.filter((f) => lineCount(f) > LARGE_FILE_LINES).forEach((f) => state.collapsed.add(f.path));
+      if (first) state.files.filter((f) => lineCount(f) > LARGE_FILE_LINES).forEach((f) => state.collapsed.add(fkey(f)));
       document.title = `redline · ${data.repo.name}`;
       render();
       if (!$('#claude-panel').hidden) renderClaudePanel();
@@ -940,7 +968,7 @@
         $('#banner').hidden = false;
       }
     } catch {
-      $('#banner-text').textContent = "Can't reach the redline server. Start it again with `redline` in the repository.";
+      $('#banner-text').textContent = "Can't reach the redline server. Start it again (redline, or docker compose up -d).";
       $('#btn-banner-reload').hidden = true;
       $('#banner').hidden = false;
     }

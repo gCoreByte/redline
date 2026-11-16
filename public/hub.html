@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="redline-token" content="__REDLINE_TOKEN__">
+  <meta name="redline-base" content="__REDLINE_BASE__">
+  <meta name="redline-features" content="__REDLINE_FEATURES__">
+  <title>redline</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/common.js" defer></script>
+  <script src="/hub.js" defer></script>
+</head>
+<body class="hub-page">
+  <header class="topbar">
+    <a class="brand" id="brand" href="/"><span class="mark" aria-hidden="true"></span>redline</a>
+    <div class="repo"><strong>Repositories</strong> <span class="dim" id="roots"></span></div>
+    <div class="grow"></div>
+    <button class="ghost" id="rescan" title="Look for new repositories and refresh the counts">Rescan</button>
+  </header>
+  <main>
+    <div class="history-tools">
+      <input type="search" id="q" placeholder="Filter repositories" autocomplete="off" spellcheck="false" autofocus>
+      <label class="check-label"><input type="checkbox" id="show-all"> Show repositories without changes</label>
+    </div>
+    <section id="sets-wrap" hidden>
+      <h2 class="section-title">Review sets</h2>
+      <ul class="repo-list" id="sets"></ul>
+    </section>
+    <h2 class="section-title">Repositories</h2>
+    <ul class="repo-list" id="list"><li class="empty">Looking for repositories…</li></ul>
+    <p class="hint" id="scanned"></p>
+  </main>
+  <div class="together-bar" id="together" hidden>
+    <span id="together-count"></span>
+    <input type="text" id="together-name" placeholder="Name (optional), e.g. API + frontend" autocomplete="off">
+    <button class="ghost" id="together-clear">Clear</button>
+    <button class="primary" id="together-go">Review together</button>
+  </div>
+  <div class="toast" id="toast" role="status" hidden></div>
+</body>
+</html>

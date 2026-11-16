@@ -3,45 +3,75 @@
 
 const { execFile } = require('node:child_process');
 const fs = require('node:fs/promises');
+const os = require('node:os');
 const path = require('node:path');
 const gitLib = require('../lib/git');
 const store = require('../lib/store');
 const { createServer } = require('../lib/server');
-const { loadConfig } = require('../lib/config');
+const { loadConfig, HOME } = require('../lib/config');
+const background = require('../lib/background');
 
 const HELP = `redline: review git changes locally and leave comments for Claude Code
 
-Usage
-  redline [repo-path] [--port 4711] [--context 3] [--no-open]
-      Start the review UI for the repository's uncommitted changes (defaults to the current directory).
-  redline [repo-path] --base <branch>
-      Review everything on this branch since it left <branch>, including uncommitted changes.
-  redline [repo-path] --commit <sha>
-      Review a single commit.
+Reviewing
+  redline [repo-path] [--base <branch> | --commit <sha>] [--no-open]
+      Open the repository (default: the current one) in the redline hub. Starts the hub in the
+      background if it isn't running. --base reviews everything since the branch left <branch>,
+      --commit reviews a single commit.
+  redline together <repo-path> <repo-path>... [--name "API + frontend"]
+      Review several repositories on one page.
+  redline [repo-path] --standalone [--port 4711]
+      Run a separate server for just this repository, in the foreground.
 
-  redline list [--json [--all]]
-      Print the open review comments as Markdown (the same text as .redline/REVIEW.md).
-  redline resolve <id>...       Mark comments as resolved.
-  redline reopen <id>...        Mark comments as open again.
-  redline reply <id> <text>     Add a reply to a comment (author: claude, or --as <name>).
-  redline path                  Print the path of .redline/REVIEW.md.
+The hub
+  redline start | stop | status       Start, stop or check the background hub.
+  redline hub [--roots ~/dev:~/work] [--port 4711] [--host 127.0.0.1]
+      Run the hub in the foreground (this is what Docker and launchd run).
+  redline service install [--dry-run] | uninstall | status
+      Let launchd keep the hub running, including after you log in (macOS).
 
-All subcommands accept -C <repo-path> to run against another repository.
-Comments are stored in <repo>/.redline/, which is added to .git/info/exclude.
+Comments (for you and Claude Code)
+  redline list [--json [--all]]   Print the open review comments as Markdown.
+  redline resolve <id>...         Mark comments as resolved.
+  redline reopen <id>...          Mark comments as open again.
+  redline reply <id> <text>       Add a reply to a comment (author: claude, or --as <name>).
+  redline path                    Print where this repository's REVIEW.md is stored.
+
+The comment commands accept -C <repo-path> to work on another repository.
+redline never writes into your repositories: everything lives in ${HOME}.
+
+Environment: REDLINE_ROOTS (hub roots, separated by ':', default ~/dev), REDLINE_PORT, REDLINE_HOST,
+REDLINE_CLAUDE=off (hide Send to Claude), REDLINE_HOME (state folder), REDLINE_CONFIG.
 `;
 
 function parseArgs(argv) {
-  const opts = { _: [], port: 4711, context: 3, open: true, all: false, json: false, as: 'claude', cwd: process.cwd() };
+  const opts = {
+    _: [],
+    port: Number(process.env.REDLINE_PORT || 4711),
+    host: process.env.REDLINE_HOST || '127.0.0.1',
+    roots: process.env.REDLINE_ROOTS || path.join(os.homedir(), 'dev'),
+    context: 3,
+    open: true,
+    all: false,
+    json: false,
+    as: 'claude',
+    cwd: process.cwd(),
+  };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--port' || a === '-p') opts.port = Number(argv[++i]);
     else if (a === '--context' || a === '-U') opts.context = Number(argv[++i]);
     else if (a === '--no-open') opts.open = false;
+    else if (a === '--host') opts.host = argv[++i];
+    else if (a === '--roots') opts.roots = argv[++i];
     else if (a === '--all') opts.all = true;
     else if (a === '--json') opts.json = true;
     else if (a === '--as') opts.as = argv[++i];
     else if (a === '--base') opts.compare = { mode: 'branch', ref: argv[++i] };
     else if (a === '--commit') opts.compare = { mode: 'commit', ref: argv[++i] };
+    else if (a === '--standalone') opts.standalone = true;
+    else if (a === '--dry-run') opts.dryRun = true;
+    else if (a === '--name') opts.name = argv[++i];
     else if (a === '-C') opts.cwd = path.resolve(argv[++i]);
     else if (a === '-h' || a === '--help') opts.help = true;
     else opts._.push(a);
@@ -64,31 +94,66 @@ async function resolveRoot(cwd) {
   }
 }
 
-async function serve(opts) {
-  const target = opts._[0] ? path.resolve(opts._[0]) : opts.cwd;
-  const stat = await fs.stat(target).catch(() => null);
-  if (!stat || !stat.isDirectory()) fail(`${target} is not a directory`);
-  const root = await resolveRoot(target);
-  const { listen, cleanup } = createServer({
-    root,
-    context: opts.context,
-    compare: opts.compare || { mode: 'worktree', ref: null },
-    config: loadConfig(),
-  });
+function claudeEnabled() {
+  return !['off', '0', 'false', 'no'].includes(String(process.env.REDLINE_CLAUDE || '').toLowerCase());
+}
+
+async function start(serverOpts, opts, describe) {
+  const { listen, cleanup } = createServer({ context: opts.context, config: loadConfig(), claudeEnabled: claudeEnabled(), ...serverOpts });
   let started;
   try {
-    started = await listen(opts.port);
+    started = await listen({ port: opts.port, host: opts.host });
   } catch (err) {
     fail(err.message);
   }
-  const { url, info } = started;
   process.on('exit', cleanup);
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit(0));
-  console.log(`redline is reviewing ${root} (${info.label})`);
-  console.log(`  UI:       ${url}`);
-  console.log(`  Comments: ${store.storePaths(root).review}`);
+  describe(started.url);
   console.log('Press Ctrl+C to stop.');
-  if (opts.open) execFile(process.platform === 'darwin' ? 'open' : 'xdg-open', [url], () => {});
+  if (opts.open) execFile(process.platform === 'darwin' ? 'open' : 'xdg-open', [started.url], () => {});
+}
+
+async function targetRoot(opts, arg) {
+  const target = arg ? path.resolve(arg) : opts.cwd;
+  const stat = await fs.stat(target).catch(() => null);
+  if (!stat || !stat.isDirectory()) fail(`${target} is not a directory`);
+  return resolveRoot(target);
+}
+
+async function openInHub(opts) {
+  const root = await targetRoot(opts, opts._[0] === 'open' ? opts._[1] : opts._[0]);
+  if (opts.standalone) return serve(opts, root);
+  return background.openRepo(opts, root);
+}
+
+async function serve(opts, root) {
+  const probe = createServer({ mode: 'single', root, context: opts.context, config: loadConfig(), claudeEnabled: false });
+  let info;
+  try {
+    info = await probe.single.initForCli(opts.compare || { mode: 'worktree', ref: null });
+  } catch (err) {
+    fail(err.message);
+  }
+  await start({ mode: 'single', root }, opts, (url) => {
+    console.log(`redline is reviewing ${root} (${info.label})`);
+    console.log(`  UI:       ${url}`);
+    console.log(`  Comments: ${store.storePaths(root).review}`);
+  });
+}
+
+async function serveHub(opts) {
+  const roots = [];
+  for (const r of opts.roots.split(':').filter(Boolean)) {
+    const abs = path.resolve(r.replace(/^~(?=$|\/)/, os.homedir()));
+    const stat = await fs.stat(abs).catch(() => null);
+    if (!stat || !stat.isDirectory()) fail(`root ${abs} is not a directory`);
+    roots.push(await fs.realpath(abs));
+  }
+  if (!roots.length) fail('give at least one root with --roots or REDLINE_ROOTS');
+  await start({ mode: 'hub', roots }, opts, (url) => {
+    console.log(`redline hub is serving repositories under ${roots.join(', ')}`);
+    console.log(process.env.REDLINE_HOST === '0.0.0.0' ? '  UI: the port published by Docker (http://127.0.0.1:4711/ by default)' : `  UI: ${url}`);
+  });
 }
 
 async function withData(opts, fn) {
@@ -149,13 +214,30 @@ async function main() {
         return true;
       });
     }
+    case 'hub':
+      return serveHub(opts);
+    case 'start':
+      return background.startHub(opts);
+    case 'stop':
+      return background.stopHub();
+    case 'status':
+      return background.hubStatus();
+    case 'service':
+      return background.service(opts, opts._[1], opts.dryRun);
+    case 'together': {
+      const paths = opts._.slice(1);
+      if (paths.length < 2) fail('give at least two repository paths');
+      const roots = [];
+      for (const p of paths) roots.push(await targetRoot(opts, p));
+      return background.together(opts, roots);
+    }
     case 'path':
       return console.log(store.storePaths(await resolveRoot(opts.cwd)).review);
     case 'help':
       return console.log(HELP);
     default:
-      return serve(opts);
+      return openInHub(opts);
   }
 }
 
-main().catch((err) => fail(err.message));
+main().catch((err) => fail(err instanceof background.CliError ? err.message : err.stack || err.message));

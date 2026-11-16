@@ -4,6 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="redline-token" content="__REDLINE_TOKEN__">
+  <meta name="redline-base" content="__REDLINE_BASE__">
+  <meta name="redline-features" content="__REDLINE_FEATURES__">
   <title>redline · history</title>
   <link rel="stylesheet" href="/style.css">
   <script src="/common.js" defer></script>
@@ -11,10 +13,10 @@
 </head>
 <body class="history-page">
   <header class="topbar">
-    <div class="brand"><span class="mark" aria-hidden="true"></span>redline</div>
+    <a class="brand" id="brand" href="/"><span class="mark" aria-hidden="true"></span>redline</a>
     <div class="repo"><strong>Review history</strong> <span class="dim">across all repositories</span></div>
     <div class="grow"></div>
-    <a class="ghost-link" href="/">← Back to the review</a>
+    <a class="ghost-link" id="back-link" href="./">← Back to the review</a>
   </header>
   <main>
     <div class="history-grid">
@@ -32,7 +34,7 @@
         <div class="draft-actions">
           <span class="hint" id="p-hint"></span>
           <span class="grow"></span>
-          <button class="primary" id="p-run">Summarize with Claude</button>
+          <button class="primary" id="p-run" data-feature="claude">Summarize with Claude</button>
         </div>
       </aside>
     </div>

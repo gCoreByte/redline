@@ -2,11 +2,13 @@
 
 (() => {
   const TOKEN = document.querySelector('meta[name="redline-token"]').content;
+  const BASE = document.querySelector('meta[name="redline-base"]')?.content || '';
+  const FEATURES = new Set((document.querySelector('meta[name="redline-features"]')?.content || '').split(',').filter(Boolean));
 
-  async function api(method, url, body) {
+  async function api(method, url, body, base = BASE) {
     const headers = { 'X-Redline-Token': TOKEN };
     if (body) headers['Content-Type'] = 'application/json';
-    const res = await fetch(url, { method, headers, body: body ? JSON.stringify(body) : undefined });
+    const res = await fetch(`${base}${url}`, { method, headers, body: body ? JSON.stringify(body) : undefined });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
     return data;
@@ -96,6 +98,17 @@
     return out.join('');
   }
 
+  function applyChrome() {
+    const brand = document.getElementById('brand');
+    if (brand) {
+      brand.href = FEATURES.has('hub') ? '/' : `${BASE}/`;
+      brand.title = FEATURES.has('hub') ? 'All repositories' : 'Back to the review';
+    }
+    document.querySelectorAll('[data-feature]').forEach((el) => {
+      if (!FEATURES.has(el.dataset.feature)) el.hidden = true;
+    });
+  }
+
   function ago(iso) {
     const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
     if (s < 60) return 'just now';
@@ -129,5 +142,6 @@
     }).join('');
   }
 
-  window.Redline = { api, esc, inline, renderText, renderMarkdown, ago, fragment, toast, claudeLogHtml };
+  applyChrome();
+  window.Redline = { BASE, FEATURES, api, esc, inline, renderText, renderMarkdown, ago, fragment, toast, claudeLogHtml };
 })();

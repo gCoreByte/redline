@@ -1,7 +1,7 @@
 'use strict';
 
 (() => {
-  const { api, esc, renderText, renderMarkdown, ago, toast, claudeLogHtml } = window.Redline;
+  const { FEATURES, api, esc, renderText, renderMarkdown, ago, toast, claudeLogHtml } = window.Redline;
   const $ = (sel) => document.querySelector(sel);
   const state = { entries: [], patterns: null, claude: null, filter: '', repo: '' };
   let timer = null;
@@ -54,7 +54,9 @@
     const p = state.patterns;
     $('#p-body').innerHTML = p?.text
       ? `${renderMarkdown(p.text)}<p class="hint">Updated ${ago(p.updatedAt)} · saved to <code>${esc(p.path)}</code></p>`
-      : '<p class="muted">Ask Claude to read your archived comments and list the feedback you give most often, with rules you can paste into CLAUDE.md.</p>';
+      : FEATURES.has('claude')
+        ? '<p class="muted">Ask Claude to read your archived comments and list the feedback you give most often, with rules you can paste into CLAUDE.md.</p>'
+        : '<p class="muted">Summarizing with Claude is turned off in this setup. To use it, run <code>redline</code> on your Mac instead of in Docker.</p>';
     $('#p-log').innerHTML = running || (c?.kind === 'patterns' && c.status === 'failed') ? claudeLogHtml(c.log || []) : '';
     $('#p-run').disabled = running || !state.entries.length;
     $('#p-run').textContent = running ? 'Claude is reading…' : p?.text ? 'Summarize again' : 'Summarize with Claude';

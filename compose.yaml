@@ -1,0 +1,15 @@
+services:
+  redline:
+    build: .
+    image: redline:local
+    container_name: redline
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${REDLINE_PORT:-4711}:4711"
+    environment:
+      REDLINE_ROOTS: ${REDLINE_ROOT:-${HOME}/dev}
+      REDLINE_HOME: ${REDLINE_STATE:-${HOME}/.redline}
+      REDLINE_PUBLIC_URL: http://127.0.0.1:${REDLINE_PORT:-4711}/
+    volumes:
+      - ${REDLINE_ROOT:-${HOME}/dev}:${REDLINE_ROOT:-${HOME}/dev}
+      - ${REDLINE_STATE:-${HOME}/.redline}:${REDLINE_STATE:-${HOME}/.redline}

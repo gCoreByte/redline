@@ -4,6 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="redline-token" content="__REDLINE_TOKEN__">
+  <meta name="redline-base" content="__REDLINE_BASE__">
+  <meta name="redline-features" content="__REDLINE_FEATURES__">
   <title>redline</title>
   <link rel="stylesheet" href="/style.css">
   <script src="/common.js" defer></script>
@@ -11,13 +13,13 @@
 </head>
 <body>
   <header class="topbar">
-    <div class="brand"><span class="mark" aria-hidden="true"></span>redline</div>
+    <a class="brand" id="brand" href="/"><span class="mark" aria-hidden="true"></span>redline</a>
     <div class="repo" id="repo"></div>
     <button class="compare-btn" id="btn-compare" title="Choose what to review"></button>
     <select id="view-select" class="view-select" hidden title="Show all changes, or only what changed since a review round"></select>
     <div class="grow"></div>
     <div class="stats" id="stats"></div>
-    <button class="primary" id="btn-claude">Send to Claude</button>
+    <button class="primary" id="btn-claude" data-feature="claude">Send to Claude</button>
     <div class="menu-wrap">
       <button class="ghost icon-btn" id="btn-menu" aria-haspopup="true" aria-expanded="false" title="More actions">⋯</button>
       <div class="menu" id="menu" hidden>
@@ -28,7 +30,7 @@
         <button data-menu="clear">Clear resolved comments</button>
         <button data-menu="finish">Finish review and archive comments</button>
         <hr>
-        <a href="/history" data-menu="history">Review history</a>
+        <a href="history" id="menu-history" data-menu="history">Review history</a>
         <button data-menu="reload">Reload diff</button>
       </div>
     </div>

@@ -1,0 +1,7 @@
+node_modules
+.git
+.redline
+menubar
+test
+*.md
+!claude/**/*.md

@@ -1,8 +1,8 @@
 # redline
 
-Review your git changes in the browser, leave line comments, and hand them to Claude Code.
+Review your git changes in the browser, leave line comments, and hand them to Claude Code. You can review one repository or several together.
 
-redline runs only on your laptop. It listens on `127.0.0.1` only, and every API call needs a token generated when the server starts, so other sites open in your browser can't read or change your review. It has two dependencies: [highlight.js](https://highlightjs.org/), which highlights code on the server, and `@gitlab/fonts` (GitLab Sans and GitLab Mono, OFL), which the server serves itself. The page loads nothing from the internet.
+redline runs only on your laptop, and it never writes anything into the repositories it reviews. Comments, review rounds and everything else live in `~/.redline/`, and redline doesn't touch `.git/info/exclude` or the git index. It listens on `127.0.0.1` only, and every API call needs a token generated when the hub starts, so other sites open in your browser can't read or change your reviews. It has two dependencies: [highlight.js](https://highlightjs.org/), which highlights code on the server, and `@gitlab/fonts` (GitLab Sans and GitLab Mono, OFL), which the server serves itself. The page loads nothing from the internet.
 
 ## Install
 
@@ -12,17 +12,53 @@ cd ~/dev/private/redline && npm install && npm link
 
 `npm link` puts `redline` on your `PATH`. To remove it, run `npm unlink -g redline`.
 
-For the menu bar launcher, see [menubar/README.md](menubar/README.md).
+## Use
 
-## Review
-
-In any git repository, run:
+One hub serves all your repositories at http://127.0.0.1:4711/. In any git repository, run:
 
 ```bash
 redline
 ```
 
-The review page opens in your browser.
+If no hub is running, this starts one in the background. Then it opens the repository in your browser. The hub's front page lists every repository under `~/dev` with uncommitted changes. Click one to review it, or tick **Show repositories without changes** to review a branch or a commit in a clean repository.
+
+To keep the hub running all the time, including after you log in, let launchd manage it:
+
+```bash
+redline service install
+```
+
+Run `redline service install --dry-run` to see the launch agent it writes first. To remove it, run `redline service uninstall`. Without the service, use `redline start`, `redline stop` and `redline status`.
+
+The hub looks for repositories under `~/dev`. Set `REDLINE_ROOTS=~/dev:~/work` to change that. If you run `redline` in a repository outside the roots, it's added to the hub anyway.
+
+### Review repositories together
+
+When a change spans several repositories, such as an API and the frontend that uses it, review them on one page:
+
+- On the hub page, tick the repositories, then click **Review together**.
+- Or run `redline together ~/dev/api ~/dev/web --name "Orders API + web"`.
+
+The page groups files by repository. Each comment still belongs to its own repository, so `redline list` in either repository shows only its own comments. **Send to Claude** gives one Claude Code run access to all the repositories, so it can keep changes consistent across them. Review rounds cover the whole set. Saved sets appear at the top of the hub page.
+
+## Run it in Docker
+
+```bash
+cd ~/dev/private/redline && docker compose up -d
+```
+
+This runs the same hub in a container that restarts with Docker.
+
+- `~/dev` and `~/.redline` are mounted at the same paths inside the container, so the file paths match your Mac, and the `redline` CLI on your Mac uses the container's hub automatically.
+- The port is published on `127.0.0.1` only.
+- To use another folder, port or state folder, set `REDLINE_ROOT`, `REDLINE_PORT` or `REDLINE_STATE` before running the command.
+- After pulling changes, rebuild with `docker compose up -d --build`. To stop it, run `docker compose down`.
+
+**Send to Claude** and **Summarize with Claude** are turned off in Docker, because the container can't use your Claude Code login. Hand reviews to Claude from your Mac with `/redline` or **Copy prompt for Claude**. You also can't add repositories from outside the mounted folder.
+
+The menu bar app ([menubar/README.md](menubar/README.md)) lists repositories with changes and opens them in whichever hub is running.
+
+## Review
 
 - **Choose what to review** with the button next to the repository name:
   - uncommitted changes against `HEAD` (the default)
@@ -42,12 +78,14 @@ Code is syntax-highlighted. The page notices when files change on disk, and pick
 
 There are three ways to do this:
 
-1. **Click Send to Claude.** redline runs Claude Code headless (`claude -p`) in the repository and streams what it does into a side panel. Claude can edit files and run `redline list`, `redline resolve` and `redline reply`. Nothing else is allowed unless you add it to `claude.allowedTools` in the config (see below). When it finishes, click **Show what Claude changed** to see only Claude's edits.
+1. **Click Send to Claude.** redline runs Claude Code headless (`claude -p`) and streams what it does into a side panel. Claude can edit files and run `redline list`, `redline resolve` and `redline reply`. Nothing else is allowed unless you add it to `claude.allowedTools` in the config (see below). When it finishes, click **Show what Claude changed** to see only Claude's edits.
 2. **Run `/redline` in Claude Code.** Install the slash command once:
    ```bash
    mkdir -p ~/.claude/commands && cp ~/dev/private/redline/claude/commands/redline.md ~/.claude/commands/
    ```
 3. **Copy a prompt.** Open the ⋯ menu, click **Copy prompt for Claude**, and paste it into any Claude Code session.
+
+In all three, Claude reads the comments with `redline list`. The comments don't live in the repository, so Claude can't find them by browsing files.
 
 ## Review rounds
 
@@ -61,16 +99,19 @@ When you're done, open the ⋯ menu and click **Finish review**. This archives e
 
 ## Where things are stored
 
+Everything lives under `~/.redline/` (move it with `REDLINE_HOME`):
+
 | Path | What |
 |---|---|
-| `<repo>/.redline/comments.json` | Comments, viewed marks and the current comparison. This file is the source of truth. |
-| `<repo>/.redline/REVIEW.md` | The comments as Markdown written for Claude Code. It's regenerated on every change. |
-| `<repo>/.redline/rounds/` | File snapshots for review rounds |
-| `<repo>/.redline/server.json` | Port and pid of a running server, used by the menu bar app |
-| `~/.redline/history/`, `~/.redline/patterns.md` | Archived reviews and the summary report (move them with `REDLINE_HOME`) |
-| `~/.config/redline/config.json` | Optional settings |
+| `repos/<name>-<hash>/comments.json` | One repository's comments, viewed marks and current comparison. This is the source of truth. |
+| `repos/<name>-<hash>/REVIEW.md` | The same comments as Markdown, as `redline list` prints them |
+| `repos/<name>-<hash>/rounds/` | File snapshots for review rounds |
+| `sets/` | Review sets |
+| `hub.json`, `hub.log` | The running hub's address and token (readable only by you), and its log |
+| `hub-extras.json` | Repositories added from outside the roots |
+| `history/`, `patterns.md` | Archived reviews and the summary report |
 
-`.redline/` is added to `.git/info/exclude`, so it never shows up in `git status` or gets committed.
+Settings go in `~/.config/redline/config.json`. `<hash>` is taken from the repository's full path, so two checkouts with the same name don't share comments.
 
 Comments follow their code. If the lines you commented on move, redline finds them again. If they change, the comment is marked **Outdated** and keeps a copy of the original snippet.
 
@@ -91,17 +132,24 @@ Comments follow their code. If the lines you commented on move, redline finds th
 
 | Command | What it does |
 |---|---|
-| `redline [path] [--base <branch> \| --commit <sha>]` | Start the review UI (`--port`, `--context`, `--no-open`) |
+| `redline [path] [--base <branch> \| --commit <sha>]` | Open a repository in the hub, starting the hub if needed (`--no-open`) |
+| `redline together <path> <path>... [--name <name>]` | Review several repositories on one page |
+| `redline start` / `stop` / `status` | Manage the background hub |
+| `redline service install [--dry-run]` / `uninstall` / `status` | Let launchd keep the hub running |
+| `redline hub [--roots a:b] [--host] [--port]` | Run the hub in the foreground (what Docker and launchd run) |
+| `redline [path] --standalone` | Run a separate server for one repository in the foreground |
 | `redline list` | Print the open comments as Markdown (`--json`, `--json --all`) |
 | `redline resolve <id>...` | Mark comments as resolved |
 | `redline reopen <id>...` | Reopen comments |
 | `redline reply <id> <text>` | Reply to a comment (the author is `claude`; set another with `--as <name>`) |
-| `redline path` | Print the path to `REVIEW.md` |
+| `redline path` | Print where the repository's `REVIEW.md` is stored |
 
-Add `-C <path>` to run any command against another repository.
+Add `-C <path>` to the comment commands to work on another repository.
 
 ## Develop
 
 ```bash
 npm test
 ```
+
+The tests include a check that redline leaves no trace in a repository. Keep it passing (see [CLAUDE.md](CLAUDE.md)).
