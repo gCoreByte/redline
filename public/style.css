@@ -814,3 +814,15 @@ mark { background: var(--sel-num); color: inherit; border-radius: 2px; }
 }
 .together-bar[hidden] { display: none; }
 .together-bar input { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--border-strong); border-radius: var(--radius); padding: 5px 8px; width: 240px; }
+
+/* ---------- comment navigation ---------- */
+
+.comment-nav { display: flex; align-items: center; gap: 0; border: 1px solid var(--border-strong); border-radius: var(--radius); }
+.comment-nav[hidden] { display: none; }
+.comment-nav button { border-radius: 0; padding: 3px 8px; }
+.comment-nav .nav-label { color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; border-left: 1px solid var(--border); border-right: 1px solid var(--border); }
+.comment.is-flash { animation: comment-flash 1.4s ease-out; }
+@keyframes comment-flash {
+  0% { box-shadow: 0 0 0 3px var(--primary); }
+  100% { box-shadow: 0 0 0 3px transparent; }
+}

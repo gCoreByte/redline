@@ -27,6 +27,7 @@
     comments: [],
     viewed: {},
     rounds: [],
+    navKey: null,
     repos: [],
     since: null,
     claude: null,
@@ -95,7 +96,8 @@
     const adds = files.reduce((n, f) => n + f.additions, 0);
     const dels = files.reduce((n, f) => n + f.deletions, 0);
     const open = openComments().length;
-    $('#stats').innerHTML = `${files.length} file${files.length === 1 ? '' : 's'} <span class="plus">+${adds}</span> <span class="minus">−${dels}</span> · <span class="${open ? 'hot' : ''}">${open} open</span>`;
+    $('#stats').innerHTML = `${files.length} file${files.length === 1 ? '' : 's'} <span class="plus">+${adds}</span> <span class="minus">−${dels}</span>`;
+    renderCommentNav();
 
     const select = $('#view-select');
     const showRounds = state.rounds.length && !repo.target;
@@ -602,6 +604,69 @@
     return idx;
   }
 
+  function orderedOpenComments() {
+    const where = (c) => {
+      if (!c.file) return [0, 0, 0];
+      const i = fileIndexOf(c);
+      if (i === -1) return [1, 0, 0];
+      return [2, i, c.startLine ?? 0];
+    };
+    return openComments()
+      .map((c) => ({ c, w: where(c) }))
+      .sort((a, b) => a.w[0] - b.w[0] || a.w[1] - b.w[1] || a.w[2] - b.w[2] || a.c.createdAt.localeCompare(b.c.createdAt))
+      .map((x) => x.c);
+  }
+
+  const commentEl = (c) => document.querySelector(`.comment[data-id="${CSS.escape(ckey(c))}"]`);
+
+  function commentTop(c) {
+    const el = commentEl(c);
+    if (el) return el.getBoundingClientRect().top;
+    const i = fileIndexOf(c);
+    const section = i === -1 ? null : document.getElementById(`file-${i}`);
+    return section ? section.getBoundingClientRect().top : null;
+  }
+
+  function renderCommentNav() {
+    const list = orderedOpenComments();
+    $('#comment-nav').hidden = !list.length;
+    if (!list.length) return;
+    const at = state.navKey ? list.findIndex((c) => ckey(c) === state.navKey) : -1;
+    $('#comment-nav-label').textContent = at === -1 ? `${list.length} open` : `${at + 1} of ${list.length} open`;
+  }
+
+  function jumpToComment(dir) {
+    const list = orderedOpenComments();
+    if (!list.length) return toast('There are no open comments.');
+    let target = null;
+    const cur = state.navKey ? list.findIndex((c) => ckey(c) === state.navKey) : -1;
+    const curEl = cur === -1 ? null : commentEl(list[cur]);
+    const curRect = curEl?.getBoundingClientRect();
+    if (curRect && curRect.bottom > 60 && curRect.top < window.innerHeight) {
+      target = list[(cur + dir + list.length) % list.length];
+    } else {
+      const middle = window.innerHeight / 2;
+      if (dir > 0) target = list.find((c) => (commentTop(c) ?? -Infinity) > middle + 5) || list[0];
+      else target = [...list].reverse().find((c) => (commentTop(c) ?? Infinity) < middle - 5) || list[list.length - 1];
+    }
+    state.navKey = ckey(target);
+    const i = fileIndexOf(target);
+    if (i !== -1 && isCollapsed(state.files[i])) {
+      state.collapsed.delete(fkey(state.files[i]));
+      state.expanded.add(fkey(state.files[i]));
+      render();
+    } else {
+      renderCommentNav();
+    }
+    const el = commentEl(target);
+    if (!el) return undefined;
+    el.scrollIntoView({ block: 'center' });
+    document.querySelectorAll('.comment.is-flash').forEach((x) => x.classList.remove('is-flash'));
+    void el.offsetWidth;
+    el.classList.add('is-flash');
+    return undefined;
+  }
+
   function gotoFile(delta) {
     if (!state.files.length) return;
     const next = Math.min(state.files.length - 1, Math.max(0, currentFileIndex() + delta));
@@ -844,6 +909,8 @@
       case 'draft-cancel': return cancelDraft();
       case 'draft-save': return saveDraft();
       case 'view-all': return setView(null);
+      case 'next-comment': return jumpToComment(1);
+      case 'prev-comment': return jumpToComment(-1);
       case 'goto':
         e.preventDefault();
         return document.getElementById(`file-${t.dataset.i}`)?.scrollIntoView({ block: 'start' });
@@ -896,6 +963,8 @@
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key === 'j') gotoFile(1);
     else if (e.key === 'k') gotoFile(-1);
+    else if (e.key === 'n') jumpToComment(1);
+    else if (e.key === 'p') jumpToComment(-1);
     else if (e.key === 'Escape') {
       if (!$('#claude-panel').hidden) closeClaudePanel();
       else cancelDraft();

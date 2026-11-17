@@ -19,6 +19,11 @@
     <select id="view-select" class="view-select" hidden title="Show all changes, or only what changed since a review round"></select>
     <div class="grow"></div>
     <div class="stats" id="stats"></div>
+    <div class="comment-nav" id="comment-nav" hidden>
+      <button class="ghost sm" data-act="prev-comment" title="Go to the previous open comment (P)" aria-label="Previous open comment">↑</button>
+      <button class="ghost sm nav-label" data-act="next-comment" id="comment-nav-label" title="Go to the next open comment (N)"></button>
+      <button class="ghost sm" data-act="next-comment" title="Go to the next open comment (N)" aria-label="Next open comment">↓</button>
+    </div>
     <button class="primary" id="btn-claude" data-feature="claude">Send to Claude</button>
     <div class="menu-wrap">
       <button class="ghost icon-btn" id="btn-menu" aria-haspopup="true" aria-expanded="false" title="More actions">⋯</button>
@@ -47,8 +52,9 @@
       </div>
       <ul class="file-list" id="file-list"></ul>
       <div class="side-foot">
-        <span><kbd>j</kbd> <kbd>k</kbd> move between files</span>
-        <span><kbd>Shift</kbd>-click a line number to select a range</span>
+        <span>Press <kbd>j</kbd> or <kbd>k</kbd> to move between files.</span>
+        <span>Press <kbd>n</kbd> or <kbd>p</kbd> to jump between open comments.</span>
+        <span><kbd>Shift</kbd>-click a line number to select a range.</span>
       </div>
     </nav>
     <main id="main"><div class="empty">Loading changes…</div></main>
