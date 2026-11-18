@@ -11,6 +11,6 @@ For each repository, run `redline list -C <path>` to get its open review comment
 
 Run each `redline` command on its own, not chained with `&&` or `;`.
 
-You can only run `redline` commands in the shell. Don't run git or other shell commands: the comments already show the code they refer to, and you can read and search files with the Read, Grep and Glob tools.
+The reviewer has to approve, in redline, anything beyond the `redline` commands and edits inside these repositories, and may be slow to answer or say no. So don't run git or other shell commands just to look around: the comments already show the code they refer to, and you can read and search files with the Read, Grep and Glob tools. Ask only when you need it, for example to read a file in a repository that isn't part of this review.
 
 When you're done, give a short summary per repository: which comments you resolved, which you replied to, and anything you couldn't do.

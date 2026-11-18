@@ -85,7 +85,17 @@ There are three ways to do this:
    ```
 3. **Copy a prompt.** Open the ⋯ menu, click **Copy prompt for Claude**, and paste it into any Claude Code session.
 
-In all three, Claude reads the comments with `redline list`. The comments don't live in the repository, so Claude can't find them by browsing files.
+### When Claude needs a permission
+
+During a Send to Claude run, Claude can always run the `redline` commands and edit files in the repositories under review. If it wants anything else, such as reading a file in another repository or running a command, the run pauses and asks you in the Claude panel. The panel opens by itself, and the button and tab title show that Claude is waiting. Choose one of these:
+
+- **Allow once**
+- **Allow … for this run**: allows reading or editing in that folder, or that exact command, until the run ends
+- **Deny**: Claude carries on without it and mentions it in its summary
+
+A request that gets no answer within 20 minutes is denied. Requests still open when the run ends are denied too. To allow something in every run without being asked, add it to `claude.allowedTools` in the config.
+
+In all three ways of handing over a review, Claude reads the comments with `redline list`. The comments don't live in the repository, so Claude can't find them by browsing files.
 
 ## Review rounds
 

@@ -138,6 +138,7 @@
       if (e.t === 'error') return `<li class="lg-error">${esc(e.text)}</li>`;
       if (e.t === 'result') return `<li class="lg-result">${renderMarkdown(e.text)}</li>`;
       if (e.t === 'info') return `<li class="lg-info">${esc(e.text)}</li>`;
+      if (e.t === 'ask') return `<li class="lg-ask">${esc(e.text)}</li>`;
       return `<li class="lg-text">${renderMarkdown(e.text)}</li>`;
     }).join('');
   }

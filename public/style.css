@@ -826,3 +826,14 @@ mark { background: var(--sel-num); color: inherit; border-radius: 2px; }
   0% { box-shadow: 0 0 0 3px var(--primary); }
   100% { box-shadow: 0 0 0 3px transparent; }
 }
+
+/* ---------- permission requests ---------- */
+
+.perm-list:empty { display: none; }
+.perm-list { display: grid; gap: 8px; }
+.perm { border: 1px solid var(--warn); background: var(--warn-bg); border-radius: var(--radius); padding: 10px 12px; display: grid; gap: 6px; }
+.perm-title { font-weight: 600; color: var(--text); }
+.perm-detail { display: block; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; background: var(--surface); padding: 5px 8px; border-radius: var(--radius); max-height: 160px; overflow-y: auto; }
+.perm-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.lg-ask { color: var(--warn); }
+#btn-claude.is-waiting { background: var(--warn); border-color: var(--warn); color: #1f1e24; }

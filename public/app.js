@@ -797,17 +797,57 @@
 
   let claudeTimer = null;
 
+  const seenPermissions = new Set();
+
   function renderClaudeButton() {
     const btn = $('#btn-claude');
     const running = state.claude?.status === 'running' && state.claude.kind === 'review';
-    btn.classList.toggle('is-running', running);
-    btn.textContent = running ? 'Claude is working…' : 'Send to Claude';
+    const waiting = running && state.claude.pending?.length > 0;
+    btn.classList.toggle('is-running', running && !waiting);
+    btn.classList.toggle('is-waiting', waiting);
+    btn.textContent = waiting ? 'Claude needs your approval' : running ? 'Claude is working…' : 'Send to Claude';
+    const base = document.title.replace(/^\(!\) /, '');
+    document.title = waiting ? `(!) ${base}` : base;
+  }
+
+  function renderPermissions() {
+    const pending = state.claude?.status === 'running' ? state.claude.pending || [] : [];
+    const signature = pending.map((p) => p.id).join(',');
+    if ($('#claude-perms').dataset.signature === signature) return;
+    $('#claude-perms').dataset.signature = signature;
+    $('#claude-perms').innerHTML = pending.map((p) => `<div class="perm" data-perm="${esc(p.id)}">
+        <div class="perm-title">${esc(p.title)}</div>
+        <code class="perm-detail">${esc(p.detail)}</code>
+        <div class="perm-actions">
+          <button class="primary sm" data-perm-decision="allow">Allow once</button>
+          ${p.ruleLabel ? `<button class="ghost sm" data-perm-decision="allow-run">${esc(p.ruleLabel)}</button>` : ''}
+          <span class="grow"></span>
+          <button class="ghost sm danger" data-perm-decision="deny">Deny</button>
+        </div>
+      </div>`).join('');
+    const fresh = pending.filter((p) => !seenPermissions.has(p.id));
+    fresh.forEach((p) => seenPermissions.add(p.id));
+    if (fresh.length) {
+      if ($('#claude-panel').hidden) openClaudePanel();
+      toast('Claude is waiting for your approval in the Claude panel.', 5000);
+    }
+  }
+
+  async function decidePermission(id, decision) {
+    try {
+      state.claude = await api('POST', '/api/claude/permission', { id, decision });
+      renderClaudeButton();
+      renderClaudePanel();
+    } catch (err) {
+      toast(err.message);
+    }
   }
 
   function renderClaudePanel() {
     const c = state.claude || { status: 'idle', log: [] };
     const running = c.status === 'running';
     $('#claude-form').hidden = running;
+    renderPermissions();
     $('#claude-status').textContent = { idle: '', running: 'Working…', done: 'Finished', failed: 'Failed' }[c.status] || '';
     $('#claude-status').className = `claude-status st-${c.status}`;
     const open = openComments().length;
@@ -882,6 +922,11 @@
 
     const menuItem = e.target.closest('[data-menu]');
     if (menuItem && menuItem.dataset.menu !== 'history') return menuAction(menuItem.dataset.menu);
+    const permBtn = e.target.closest('[data-perm-decision]');
+    if (permBtn) {
+      permBtn.disabled = true;
+      return decidePermission(permBtn.closest('[data-perm]').dataset.perm, permBtn.dataset.permDecision);
+    }
     const claudeBtn = e.target.closest('[data-claude]');
     if (claudeBtn) {
       if (claudeBtn.dataset.claude === 'stop') api('POST', '/api/claude/stop').catch((err) => toast(err.message));
