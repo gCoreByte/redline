@@ -1,5 +1,9 @@
 # redline
 
+Disclaimer: This software is almost fully vibe-coded and should not be opened to the Internet. It is intended to be used locally.
+
+---
+
 Review your git changes in the browser, leave line comments, and hand them to a coding agent such as Claude Code or Codex. The agent reads your comments with the `redline` command, fixes them, and replies or resolves them. It can also review the changes itself and flag what it finds.
 
 - Comment on lines, ranges, whole files, unchanged files and screenshots, and suggest exact code changes.
