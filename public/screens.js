@@ -82,7 +82,7 @@
         <div class="pl-main"><b>${esc(p.name)}</b> <code>${esc(p.path)}</code></div>
         <div class="pl-meta">${p.width}×${p.height}${p.fullPage ? ' · full page' : ''}${p.login ? ` · ${esc(loginName(p.login))}` : ''}</div>
         <div class="pl-actions"><button class="ghost sm" data-act="edit-page">Edit</button><button class="ghost sm danger" data-act="remove-page">Remove</button></div>
-      </li>`).join('') : '<li class="muted small">Add the pages you want to screenshot below.</li>';
+      </li>`).join('') : '<li class="muted small">No pages yet.</li>';
     $('#suggestions').innerHTML = suggestions.length ? `<h3 class="sub">Suggested by Claude</h3><ul class="page-list suggestions">${suggestions.map((s) => `<li data-suggestion="${esc(s.id)}">
         <div class="pl-main"><b>${esc(s.name)}</b> <code>${esc(s.path)}</code></div>
         ${s.reason ? `<div class="pl-meta">${esc(s.reason)}</div>` : ''}
@@ -97,7 +97,7 @@
         <div class="pl-main"><b>${esc(l.name)}</b> <span class="dim">${esc(l.username)}</span></div>
         <div class="pl-meta"><code>${esc(l.id)}</code> · ${esc(l.url)}${l.project ? ` · ${esc(l.project)}` : ''}</div>
         <div class="pl-actions"><button class="ghost sm" data-act="edit-login">Edit</button></div>
-      </li>`).join('') : '<li class="muted small">Add a login so redline and Claude can sign in to pages that need one.</li>';
+      </li>`).join('') : '<li class="muted small">No logins yet.</li>';
   }
 
   function captureLabel(c) {
@@ -146,9 +146,9 @@
 
   function emptyShots() {
     const { config } = state.data;
-    if (!config.baseUrl) return '<div class="empty"><strong>Set the app URL to get started.</strong><br>Enter the URL your app runs on in the App panel, then add the pages you want to screenshot.</div>';
-    if (!config.pages.length) return '<div class="empty"><strong>Add a page to screenshot.</strong><br>Add one in the Pages panel, or click Suggest with Claude to find the pages this change affects.</div>';
-    return '<div class="empty"><strong>No captures yet.</strong><br>Click Capture pages to screenshot every page in the list.</div>';
+    if (!config.baseUrl) return '<div class="empty">Enter your app\'s URL in the App panel.</div>';
+    if (!config.pages.length) return '<div class="empty">Add a page in the Pages panel, or click Suggest with Claude.</div>';
+    return '<div class="empty">Click Capture pages to take the first screenshots.</div>';
   }
 
   function renderShots() {
@@ -188,7 +188,6 @@
           <span class="grow"></span>
           ${shot.file ? '<button class="ghost sm" data-act="whole">Comment on the page</button>' : ''}
         </div>
-        ${shot.file ? '<p class="muted small">Drag across the screenshot to comment on part of it.</p>' : ''}
         ${body}
         <div class="shot-draft"></div>
         <div class="shot-comments">${mine.map((c) => commentHtml(c, pinned.indexOf(c) + 1)).join('')}</div>
@@ -275,7 +274,7 @@
       await api('POST', '/api/comments', { body: text, shot: { capture: state.capture, page: state.draft.page, rect: state.draft.rect } });
       state.draft = null;
       await load();
-      toast('Comment saved. It shows in the review too.');
+      toast('Comment saved.');
     } catch (err) {
       toast(err.message);
     }
@@ -578,7 +577,7 @@
   }
 
   if (!FEATURES.has('screens')) {
-    $('#shots').innerHTML = '<div class="empty"><strong>Screenshots aren\'t available here.</strong><br>They need Chrome on your Mac, so they don\'t work in the Docker hub.</div>';
+    $('#shots').innerHTML = '<div class="empty">Screenshots need Chrome on your Mac, so they don\'t work in the Docker hub.</div>';
     return;
   }
   bindDrawing();

@@ -339,7 +339,7 @@
         <button class="ghost sm danger" data-act="delete">Delete</button>
       </div>
       ${(c.outdated || outside || unchanged) && c.snippet?.length && c.startLine != null ? snippetHtml(c) : ''}
-      ${c.shot ? `<a class="shot-link" href="screens">On the screenshot of ${esc(c.shot.name)}${c.shot.rect ? ', a marked region' : ''} · open Screens</a>` : ''}
+      ${c.shot ? `<a class="shot-link" href="screens">Open the ${esc(c.shot.name)} screenshot in Screens</a>` : ''}
       <div class="c-body">${renderText(c.body, c)}</div>
       ${SKETCHES && c.sketch ? sketchCardHtml(c.sketch, { unlink: !resolved }) : ''}
       ${replies}

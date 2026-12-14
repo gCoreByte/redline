@@ -27,7 +27,6 @@
           <label class="field"><span>Default login</span><select name="login" class="login-select"></select></label>
           <label class="field"><span>Reference URL (optional)</span><input name="referenceUrl" placeholder="https://staging.example.com" autocomplete="off" spellcheck="false"></label>
           <label class="field"><span>Reference login</span><select name="referenceLogin" class="login-select"></select></label>
-          <p class="muted small">The reference host runs the old code, so you can compare against it. Leave it empty to compare with earlier captures only.</p>
           <div class="draft-actions"><span class="grow"></span><button class="primary sm" type="submit">Save</button></div>
         </form>
       </section>
@@ -63,7 +62,7 @@
           <input type="hidden" name="id">
           <label class="field"><span>Name</span><input name="name" placeholder="Admin on localhost" autocomplete="off" required></label>
           <label class="field"><span>Sign-in page URL</span><input name="url" placeholder="http://localhost:4000/login" autocomplete="off" spellcheck="false" required></label>
-          <label class="field"><span>Project (optional)</span><input name="project" placeholder="my-app, or a full path" autocomplete="off" spellcheck="false"></label>
+          <label class="field"><span>Project (optional)</span><input name="project" placeholder="my-app" autocomplete="off" spellcheck="false"></label>
           <p class="muted small">A login with a project is offered only in that repository. Without one, every repository can use it.</p>
           <div class="row2">
             <label class="field"><span>Username or email</span><input name="username" autocomplete="off" spellcheck="false" required></label>
@@ -71,7 +70,6 @@
           </div>
           <details>
             <summary>Selectors</summary>
-            <p class="muted small">Fill these in only when redline can't find the sign-in form by itself.</p>
             <label class="field"><span>Username field</span><input name="usernameSelector" placeholder="#user_email" autocomplete="off" spellcheck="false"></label>
             <label class="field"><span>Password field</span><input name="passwordSelector" placeholder="#user_password" autocomplete="off" spellcheck="false"></label>
             <label class="field"><span>Sign-in button</span><input name="submitSelector" placeholder="button[type=submit]" autocomplete="off" spellcheck="false"></label>
