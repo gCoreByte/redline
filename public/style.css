@@ -590,6 +590,7 @@ main { padding: 16px 20px 80vh; min-width: 0; }
   box-shadow: 0 12px 36px rgb(0 0 0 / 0.2);
   z-index: 40;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
 .popover[hidden] { display: none; }
@@ -610,6 +611,7 @@ main { padding: 16px 20px 80vh; min-width: 0; }
   max-width: 100%;
 }
 .opt input#cmp-branch { width: 150px; }
+.opt select { width: 100%; text-overflow: ellipsis; }
 .pop-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 4px; }
 #pin-pop { right: 16px; }
 .pop-help { margin: 0; font-size: 13px; }
