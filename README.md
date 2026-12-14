@@ -249,3 +249,7 @@ npm test
 ```
 
 The tests include a check that redline leaves no trace in a repository. Keep it passing (see [CLAUDE.md](CLAUDE.md)).
+
+## License
+
+MIT. See [LICENSE](LICENSE). The software comes as is, without warranty of any kind.

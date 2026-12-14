@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "Local-only review UI for uncommitted git changes, with comments written for Claude Code",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "MIT",
   "bin": {
     "redline": "bin/redline"
   },
