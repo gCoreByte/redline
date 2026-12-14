@@ -39,18 +39,18 @@ Comments (for you and Claude Code)
   redline resolve <id>...         Mark comments as resolved.
   redline reopen <id>...          Mark comments as open again.
   redline reply <id> <text> [--resolve]
-      Add a reply to a comment (author: claude, or --as <name>). --resolve also resolves it.
+      Add a reply to a comment as the agent (see "Who wrote it" below). --resolve also resolves it.
   redline path                    Print where this repository's REVIEW.md is stored.
 
-Reviewing as Claude Code
+For agents (Claude Code, Codex or any other)
   redline diff [file...]          Print the diff under review (what the redline page shows).
   redline comment <file>[:<line>[-<end>]] [--old] [--kind issue|suggestion|question|nit] <text>
   redline comment --general [--kind ...] <text>
       Flag something for the reviewer. Without a line, the comment covers the whole file.
       --old points at removed lines, numbered as in the base version. Reads the text from
-      stdin when you leave it out. The author is claude (set another with --as <name>).
+      stdin when you leave it out. The author is the agent (see "Who wrote it" below).
 
-Screenshots (for you and Claude Code)
+Screenshots (for you and agents)
   redline shots                   List the pages, captures (with image paths) and page suggestions.
   redline shots capture [--page <id>]... [--reference] [--label <text>]
       Screenshot the pages (all, or the ones given) and print where each image is. --reference
@@ -66,6 +66,17 @@ Screenshots (for you and Claude Code)
   redline logins                  List the saved logins for this repository (passwords are never shown).
   redline comment --shot <capture>/<page>[@x,y,w,h] [--kind ...] <text>
       Flag something on a screenshot, optionally on a region of it.
+
+Who wrote it
+  Comments, replies and suggestions from these commands are tagged with the agent's name: --as <name>,
+  else the REDLINE_AGENT environment variable, else claude inside Claude Code, else agent. For Codex
+  or a local model, set REDLINE_AGENT=codex (or any name) in its environment. --as reviewer writes as you.
+
+Setup
+  redline setup claude            Copy the /redline and /redline-review commands into ~/.claude/commands.
+  redline setup codex             Copy them into ~/.codex/prompts, tagged --as codex.
+  redline setup guide             Print instructions for AGENTS.md or CLAUDE.md, for any agent.
+  The Help page in the hub (/help) shows the rest: PATH, imagination and permissions.
 
 The comment commands accept -C <repo-path> to work on another repository.
 redline never writes into your repositories: everything lives in ${HOME}.
@@ -84,7 +95,7 @@ function parseArgs(argv) {
     open: true,
     all: false,
     json: false,
-    as: 'claude',
+    as: null,
     cwd: process.cwd(),
   };
   for (let i = 0; i < argv.length; i++) {
@@ -123,6 +134,7 @@ function parseArgs(argv) {
   }
   if (!Number.isInteger(opts.port) || opts.port < 0 || opts.port > 65535) fail('--port must be a number from 0 to 65535');
   if (!Number.isInteger(opts.context) || opts.context < 0) fail('--context must be a non-negative number');
+  if (opts.as !== 'reviewer') opts.as = store.agentName(opts.as);
   return opts;
 }
 
@@ -381,7 +393,7 @@ async function loginsCommand(opts) {
   }
   const list = await logins.list({ project });
   if (!list.length) return console.log('No logins saved. Add them on the Screens page in redline.');
-  for (const l of list) console.log(`${l.id}  ${l.name}  ${l.username} at ${l.url}${l.project ? `  (project ${l.project})` : ''}`);
+  for (const l of list) console.log(`${l.id}  ${l.name}  ${l.username} at ${l.url}${l.project ? `  (project ${l.project})` : ''}${l.steps?.length ? `  sign-in steps: ${l.steps.join(' → ')}` : ''}${l.hasOtp ? '  one-time code' : ''}`);
 }
 
 async function main() {
@@ -449,6 +461,17 @@ async function main() {
       return shotsCommand(opts);
     case 'logins':
       return loginsCommand(opts);
+    case 'setup': {
+      const helpLib = require('../lib/help');
+      const what = opts._[1];
+      if (what === 'guide') return process.stdout.write(helpLib.AGENT_GUIDE);
+      if (what !== 'claude' && what !== 'codex') return fail('usage: redline setup claude|codex|guide');
+      const files = await helpLib.install(what);
+      for (const f of files) console.log(`Wrote ${f}`);
+      if (what === 'claude') console.log('\nTo let Claude read sketches, run: claude mcp add --scope user imagination -- imagination mcp');
+      else console.log('\nTo let Codex read sketches, add [mcp_servers.imagination] with command = "imagination" and args = ["mcp"] to ~/.codex/config.toml.');
+      return null;
+    }
     case 'path':
       return console.log(store.storePaths(await resolveRoot(opts.cwd)).review);
     case 'help':

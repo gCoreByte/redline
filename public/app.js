@@ -1,7 +1,7 @@
 'use strict';
 
 (() => {
-  const { FEATURES, api, esc, renderText, ago, fragment, toast, claudeLogHtml, isAgent, authorTags } = window.Redline;
+  const { FEATURES, api, esc, renderText, ago, fragment, toast, claudeLogHtml, isAgent, authorLabel, authorTags } = window.Redline;
   const SET = FEATURES.has('set');
   const SKETCHES = FEATURES.has('sketches') && !SET;
   if (SET) document.getElementById('screens-link')?.setAttribute('hidden', '');
@@ -317,7 +317,7 @@
   function commentHtml(c, { showFile = false, outside = false, unchanged = false } = {}) {
     const resolved = c.status === 'resolved';
     const replies = (c.replies || []).map((r) => `<div class="reply${r.author === 'reviewer' ? '' : ' from-agent'}">
-        <div class="r-head"><strong>${esc(r.author)}</strong> <span class="c-time" title="${esc(r.at)}">${ago(r.at)}</span></div>
+        <div class="r-head"><strong>${esc(r.author === 'reviewer' ? 'reviewer' : authorLabel(r.author))}</strong> <span class="c-time" title="${esc(r.at)}">${ago(r.at)}</span></div>
         <div class="c-body">${renderText(r.body)}</div>
       </div>`).join('');
     const stale = c.outdated && !resolved;
@@ -1208,7 +1208,7 @@
     if (!e.target.closest('.menu-wrap')) $('#menu').hidden = true;
 
     const menuItem = e.target.closest('[data-menu]');
-    if (menuItem && menuItem.dataset.menu !== 'history') return menuAction(menuItem.dataset.menu);
+    if (menuItem && !['history', 'help'].includes(menuItem.dataset.menu)) return menuAction(menuItem.dataset.menu);
     const permBtn = e.target.closest('[data-perm-decision]');
     if (permBtn) {
       permBtn.disabled = true;

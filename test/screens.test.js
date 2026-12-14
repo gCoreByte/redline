@@ -13,6 +13,7 @@ const store = require('../lib/store');
 const gitLib = require('../lib/git');
 const screens = require('../lib/screens');
 const logins = require('../lib/logins');
+const otp = require('../lib/otp');
 const browserLib = require('../lib/browser');
 const { findChrome } = browserLib;
 
@@ -32,10 +33,12 @@ function sandbox() {
   return { dir, run };
 }
 
+const OTP_SECRET = 'JBSWY3DPEHPK3PXP';
+
 function fakeApp() {
   const server = http.createServer((req, res) => {
     const signedIn = /session=ok/.test(req.headers.cookie || '');
-    if (req.url.startsWith('/login') && req.method === 'POST') {
+    if (req.url.startsWith('/login?') && req.method === 'POST') {
       let body = '';
       req.on('data', (c) => { body += c; });
       req.on('end', () => {
@@ -47,9 +50,52 @@ function fakeApp() {
       });
       return;
     }
-    if (req.url.startsWith('/login')) {
+    if (req.url.startsWith('/login?') || req.url === '/login') {
       res.writeHead(200, { 'Content-Type': 'text/html' });
       res.end(`<form method="post" action="${req.url}"><input name="email" type="email"><input name="pw" type="password"><button type="submit">Sign in</button></form>`);
+      return;
+    }
+    if (req.url === '/login3' && req.method === 'POST') {
+      res.writeHead(302, { 'Set-Cookie': 'pending=1; Path=/', Location: '/otp' });
+      res.end();
+      return;
+    }
+    if (req.url === '/login3') {
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      res.end('<form method="post" action="/login3"><input name="email" type="email"><input name="pw" type="password"><button type="submit">Sign in</button></form>');
+      return;
+    }
+    if (req.url === '/otp' && req.method === 'POST') {
+      let body = '';
+      req.on('data', (c) => { body += c; });
+      req.on('end', () => {
+        const code = new URLSearchParams(body).get('otp_code');
+        const ok = [0, -30000].some((d) => otp.totp(OTP_SECRET, Date.now() + d) === code);
+        res.writeHead(302, ok ? { 'Set-Cookie': 'session=ok; Path=/', Location: '/private' } : { Location: '/otp' });
+        res.end();
+      });
+      return;
+    }
+    if (req.url === '/otp') {
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      res.end('<form method="post" action="/otp"><input name="otp_code" autocomplete="one-time-code" inputmode="numeric"><button type="submit">Verify</button></form>');
+      return;
+    }
+    if (req.url === '/private3' && !signedIn) {
+      res.writeHead(302, { Location: '/login3' });
+      res.end();
+      return;
+    }
+    if (req.url.startsWith('/login2')) {
+      const back = new URL(req.url, 'http://x').searchParams.get('back') || '/';
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      res.end(`<form method="post" action="/login?back=${back}"><div id="step1"><input name="email" type="email"><button type="button" onclick="setTimeout(() => { step1.hidden = true; step2.hidden = false; }, 200)">Next</button></div>
+        <div id="step2" hidden><input name="pw" type="password"><button type="submit">Sign in</button></div></form>`);
+      return;
+    }
+    if (req.url === '/private2' && !signedIn) {
+      res.writeHead(302, { Location: '/login2?back=/private2' });
+      res.end();
       return;
     }
     if (req.url === '/private' && !signedIn) {
@@ -183,6 +229,54 @@ test('steps open a modal before the screenshot and only captures the element', {
     } finally {
       await browser.close();
     }
+  } finally {
+    app.server.close();
+  }
+});
+
+test('a login with steps signs in across several screens', { skip: !findChrome() && 'Chrome is not installed' }, async () => {
+  const { dir } = sandbox();
+  const app = await fakeApp();
+  try {
+    await assert.rejects(logins.create({ name: 'Leaky', url: `${app.url}/login2`, username: 'a', password: 'local-test-pw', steps: 'type #step2 input = local-test-pw' }), /\{password\}/);
+    const login = await logins.create({
+      name: 'Two screens',
+      url: `${app.url}/login2`,
+      username: 'tester@example.com',
+      password: 'local-test-pw',
+      steps: 'type input[name=email] = {username}\nclick text:Next\ntype input[name=pw] = {password}\nclick text:Sign in',
+    });
+    assert.equal(login.steps.length, 4);
+    assert.equal((await logins.list()).find((l) => l.id === login.id).password, undefined);
+    await screens.saveSettings(dir, { baseUrl: app.url });
+    await screens.addPage(dir, { path: '/private2', name: 'Two-screen dashboard', login: login.id, width: 800, height: 600, fullPage: false });
+    const capture = await screens.capture(dir, {});
+    assert.equal(capture.shots[0].error, undefined);
+    assert.match(capture.shots[0].finalUrl, /\/private2$/);
+  } finally {
+    app.server.close();
+  }
+});
+
+test('a login fills the one-time code that follows the password', { skip: !findChrome() && 'Chrome is not installed' }, async () => {
+  const { dir } = sandbox();
+  const app = await fakeApp();
+  try {
+    assert.throws(() => otp.parseSecret('not base32!'), /base32/);
+    assert.equal(otp.parseSecret(`otpauth://totp/App:me?secret=${OTP_SECRET.toLowerCase()}&issuer=App`), OTP_SECRET);
+    assert.equal(otp.totp('GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', 59000), '287082');
+    await assert.rejects(logins.create({ name: 'No secret', url: `${app.url}/login3`, username: 'a', password: 'pw', steps: 'type #code = {otp}' }), /\{otp\}/);
+    const login = await logins.create({ name: 'With code', url: `${app.url}/login3`, username: 'tester@example.com', password: 'local-test-pw', otpSecret: `otpauth://totp/App:me?secret=${OTP_SECRET}` });
+    const shown = (await logins.list()).find((l) => l.id === login.id);
+    assert.equal(shown.otpSecret, undefined);
+    assert.equal(shown.hasOtp, true);
+    await screens.saveSettings(dir, { baseUrl: app.url });
+    await screens.addPage(dir, { path: '/private3', name: 'Code dashboard', login: login.id, width: 800, height: 600, fullPage: false });
+    const capture = await screens.capture(dir, {});
+    assert.equal(capture.shots[0].error, undefined);
+    assert.match(capture.shots[0].finalUrl, /\/private3$/);
+    await logins.update(login.id, { clearOtp: true });
+    assert.equal((await logins.list()).find((l) => l.id === login.id).hasOtp, false);
   } finally {
     app.server.close();
   }

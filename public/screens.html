@@ -72,11 +72,19 @@
             <label class="field"><span>Username or email</span><input name="username" autocomplete="off" spellcheck="false" required></label>
             <label class="field"><span>Password</span><input name="password" type="password" autocomplete="new-password"></label>
           </div>
+          <label class="field"><span>One-time code secret (optional)</span><input name="otpSecret" type="password" autocomplete="off" spellcheck="false" placeholder="JBSWY3DPEHPK3PXP or otpauth://…"></label>
+          <p class="muted small">For a sign-in that asks for a code from an authenticator app, enter the key or <code>otpauth://</code> link from the app's setup page. redline fills the code field that shows after the password, and you can write <code>{otp}</code> in the sign-in steps.</p>
+          <label class="check" id="login-clear-otp" hidden><input type="checkbox" name="clearOtp"> Remove the saved one-time code secret</label>
           <details>
             <summary>Selectors</summary>
             <label class="field"><span>Username field</span><input name="usernameSelector" placeholder="#user_email" autocomplete="off" spellcheck="false"></label>
             <label class="field"><span>Password field</span><input name="passwordSelector" placeholder="#user_password" autocomplete="off" spellcheck="false"></label>
             <label class="field"><span>Sign-in button</span><input name="submitSelector" placeholder="button[type=submit]" autocomplete="off" spellcheck="false"></label>
+          </details>
+          <details id="login-steps-box">
+            <summary>Sign-in steps</summary>
+            <label class="field"><span>Steps</span><textarea name="steps" rows="5" placeholder="type #email = {username}&#10;click text:Next&#10;type #password = {password}&#10;press Enter" spellcheck="false"></textarea></label>
+            <p class="muted small">Use steps when the sign-in is spread over several screens or needs a click first. redline runs them on the sign-in page instead of filling the form by itself. Write <code>{username}</code> and <code>{password}</code> where the saved values go. The steps are the same as for pages.</p>
           </details>
           <div class="draft-actions">
             <button class="ghost sm danger" type="button" id="login-delete" hidden>Delete</button>

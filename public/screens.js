@@ -101,8 +101,9 @@
         ${p.sketch ? `<div class="pl-meta">Target sketch: <a href="${esc(state.data.sketchInfo[p.sketch.id]?.url || '#')}" target="_blank" rel="noreferrer">${esc(p.sketch.title || p.sketch.id)}</a></div>` : ''}
         <div class="pl-actions"><button class="ghost sm" data-act="edit-page">Edit</button><button class="ghost sm danger" data-act="remove-page">Remove</button></div>
       </li>`).join('') : '<li class="muted small">No pages yet.</li>';
-    $('#suggestions').innerHTML = suggestions.length ? `<h3 class="sub">Suggested by Claude</h3><ul class="page-list suggestions">${suggestions.map((s) => `<li data-suggestion="${esc(s.id)}">
+    $('#suggestions').innerHTML = suggestions.length ? `<h3 class="sub">Suggested pages</h3><ul class="page-list suggestions">${suggestions.map((s) => `<li data-suggestion="${esc(s.id)}">
         <div class="pl-main"><b>${esc(s.name)}</b> <code>${esc(s.path)}</code></div>
+        ${s.by ? `<div class="pl-meta">Suggested by ${esc(window.Redline.authorLabel(s.by))}</div>` : ''}
         ${s.reason ? `<div class="pl-meta">${esc(s.reason)}</div>` : ''}
         ${s.login ? `<div class="pl-meta">Login: ${esc(loginName(s.login))}</div>` : ''}
         ${stepsHtml(s)}${s.only ? `<div class="pl-meta">Only <code>${esc(s.only)}</code></div>` : ''}
@@ -114,7 +115,7 @@
     const list = state.data.logins;
     $('#login-list').innerHTML = list.length ? list.map((l) => `<li data-login="${esc(l.id)}">
         <div class="pl-main"><b>${esc(l.name)}</b> <span class="dim">${esc(l.username)}</span></div>
-        <div class="pl-meta"><code>${esc(l.id)}</code> · ${esc(l.url)}${l.project ? ` · ${esc(l.project)}` : ''}</div>
+        <div class="pl-meta"><code>${esc(l.id)}</code> · ${esc(l.url)}${l.project ? ` · ${esc(l.project)}` : ''}${l.steps?.length ? ' · sign-in steps' : ''}${l.hasOtp ? ' · one-time code' : ''}</div>
         <div class="pl-actions"><button class="ghost sm" data-act="edit-login">Edit</button></div>
       </li>`).join('') : '<li class="muted small">No logins yet.</li>';
   }
@@ -426,6 +427,10 @@
     for (const key of ['name', 'url', 'project', 'username', 'usernameSelector', 'passwordSelector', 'submitSelector']) form[key].value = l?.[key] || '';
     form.password.placeholder = l?.hasPassword ? 'Leave empty to keep the saved password' : '';
     form.password.required = !l;
+    form.steps.value = (l?.steps || []).join('\n');
+    form.otpSecret.placeholder = l?.hasOtp ? 'Leave empty to keep the saved secret' : 'JBSWY3DPEHPK3PXP or otpauth://…';
+    $('#login-clear-otp').hidden = !l?.hasOtp;
+    $('#login-steps-box').open = Boolean(l?.steps?.length);
     $('#login-delete').hidden = !l;
     form.name.focus();
   }

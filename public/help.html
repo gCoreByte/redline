@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="redline-token" content="__REDLINE_TOKEN__">
+  <meta name="redline-base" content="__REDLINE_BASE__">
+  <meta name="redline-features" content="__REDLINE_FEATURES__">
+  <title>redline · help</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/common.js" defer></script>
+  <script src="/help.js" defer></script>
+</head>
+<body class="help-page">
+  <header class="topbar">
+    <a class="brand" href="/"><span class="mark" aria-hidden="true"></span>redline</a>
+    <div class="repo"><strong>Help</strong></div>
+    <div class="grow"></div>
+    <a class="ghost-link" href="/">Repositories</a>
+  </header>
+  <main class="help-main">
+    <nav class="help-tabs" role="tablist">
+      <button role="tab" data-tab="shell" aria-selected="true">Shell</button>
+      <button role="tab" data-tab="claude">Claude Code</button>
+      <button role="tab" data-tab="codex">Codex</button>
+      <button role="tab" data-tab="other">Other agents</button>
+    </nav>
+    <div id="help-body"><p class="muted">Loading…</p></div>
+  </main>
+  <div class="toast" id="toast" role="status" hidden></div>
+</body>
+</html>

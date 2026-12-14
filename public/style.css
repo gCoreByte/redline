@@ -967,3 +967,17 @@ details[open] { display: grid; gap: 6px; }
 .shot-frame.is-sketch { background: #fff; }
 .shot-frame img.sketch-img, .shot-stack img.sketch-img { background: #fff; }
 .shot-pair figcaption a { color: var(--agent); }
+
+/* help */
+.help-main { max-width: 860px; margin: 0 auto; padding: 24px 20px 64px; }
+.help-main h2 { font-size: 17px; margin: 28px 0 8px; }
+.help-main h3 { font-size: 14px; margin: 18px 0 6px; }
+.help-main p { line-height: 1.55; margin: 6px 0 10px; }
+.help-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 8px; }
+.help-tabs button { background: none; border: 0; border-bottom: 2px solid transparent; color: var(--muted); padding: 8px 12px; font: inherit; cursor: pointer; }
+.help-tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
+.help-code { position: relative; margin: 8px 0 12px; }
+.help-code pre { margin: 0; padding: 12px 14px; padding-right: 72px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: auto; max-height: 420px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.help-code button { position: absolute; top: 8px; right: 8px; }
+.help-main details { margin: 12px 0; }
+.help-main summary { cursor: pointer; color: var(--muted); }
