@@ -943,7 +943,8 @@ details[open] { display: grid; gap: 6px; }
 .from-agent .shot-pin { background: var(--agent); }
 .shot-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: start; }
 .shot-pair figure { margin: 0; min-width: 0; }
-.shot-pair figcaption { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.shot-pair figcaption { font-size: 12px; color: var(--muted); margin-bottom: 4px; display: flex; align-items: center; gap: 6px; min-height: 26px; }
+.shot-pair figcaption > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shot-stack { position: relative; line-height: 0; }
 .shot-stack > img.under { width: 100%; height: auto; display: block; border: 1px solid var(--border); }
 .shot-stack > .over { position: absolute; inset: 0 0 auto 0; border: 0; background: transparent; }
@@ -981,3 +982,10 @@ details[open] { display: grid; gap: 6px; }
 .help-code button { position: absolute; top: 8px; right: 8px; }
 .help-main details { margin: 12px 0; }
 .help-main summary { cursor: pointer; color: var(--muted); }
+
+.shot-viewer { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; background: var(--bg); }
+.shot-viewer-bar { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-bottom: 1px solid var(--border); background: var(--surface); }
+.shot-viewer-body { flex: 1; overflow: auto; padding: 16px; background: var(--surface-2); }
+.shot-viewer-body img { display: block; margin: 0 auto; max-width: none; border: 1px solid var(--border); background: #fff; }
+.shot-viewer.is-fit .shot-viewer-body img { max-width: 100%; height: auto; }
+body.has-viewer { overflow: hidden; }

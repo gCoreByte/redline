@@ -204,7 +204,7 @@
         body = `<div class="shot-frame" data-role="current">${frameHtml()}</div>${missing ? `<p class="muted small">${missing}</p>` : ''}`;
       } else if (state.mode === 'side') {
         body = `<div class="shot-pair">
-          <figure><figcaption>${beforeLabel}</figcaption><div class="shot-frame${before.isSketch ? ' is-sketch' : ''}" data-role="before">${beforeImg}</div></figure>
+          <figure><figcaption><span>${beforeLabel}</span>${before.isSketch ? '' : shotButtons(compare.id, shot.page)}</figcaption><div class="shot-frame${before.isSketch ? ' is-sketch' : ''}" data-role="before">${beforeImg}</div></figure>
           <figure><figcaption>${esc(captureLabel(current))}</figcaption><div class="shot-frame" data-role="current">${frameHtml()}</div></figure>
         </div>`;
       } else {
@@ -221,7 +221,7 @@
           ${shot.finalUrl && shot.finalUrl !== shot.url ? `<span class="tag warn" title="Ended up on ${esc(shot.finalUrl)}">Redirected</span>` : ''}
           ${shot.login ? `<span class="tag">${esc(loginName(shot.login))}</span>` : ''}
           <span class="grow"></span>
-          ${shot.file ? '<button class="ghost sm" data-act="whole">Comment on the page</button>' : ''}
+          ${shot.file ? `${shotButtons(current.id, shot.page)}<button class="ghost sm" data-act="whole">Comment on the page</button>` : ''}
         </div>
         ${body}
         <div class="shot-draft"></div>
@@ -230,6 +230,86 @@
     });
     $('#shots').innerHTML = cards.join('') || '<div class="empty">This capture has no pages.</div>';
     hydrate(current);
+  }
+
+  function shotButtons(captureId, page) {
+    return `<button class="ghost sm" data-act="shot-fullscreen" data-cap="${esc(captureId)}" data-page="${esc(page)}">Full screen</button><button class="ghost sm" data-act="shot-download" data-cap="${esc(captureId)}" data-page="${esc(page)}">Download</button>`;
+  }
+
+  function shotFileName(captureId, page) {
+    const c = captureById(captureId);
+    const shot = c?.shots.find((s) => s.page === page);
+    const at = c ? new Date(c.at) : null;
+    const two = (n) => String(n).padStart(2, '0');
+    const stamp = at ? `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}-${two(at.getHours())}-${two(at.getMinutes())}` : captureId;
+    const slug = (text) => String(text || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    return `${[slug(shot?.name || page), c?.source === 'reference' ? 'reference' : '', stamp].filter(Boolean).join('-')}.png`;
+  }
+
+  async function downloadShot(captureId, page) {
+    const url = await image(captureId, page);
+    if (!url) return toast('That screenshot is no longer available.');
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = shotFileName(captureId, page);
+    document.body.append(a);
+    a.click();
+    a.remove();
+  }
+
+  async function openViewer(captureId, page) {
+    const url = await image(captureId, page);
+    if (!url) return toast('That screenshot is no longer available.');
+    const c = captureById(captureId);
+    const shot = c?.shots.find((s) => s.page === page);
+    const viewer = document.createElement('div');
+    viewer.className = 'shot-viewer is-fit';
+    viewer.setAttribute('role', 'dialog');
+    viewer.setAttribute('aria-modal', 'true');
+    viewer.setAttribute('aria-label', shot?.name || page);
+    viewer.innerHTML = `<div class="shot-viewer-bar">
+        <strong>${esc(shot?.name || page)}</strong>
+        <span class="dim small">${c ? esc(captureLabel(c)) : ''}</span>
+        <span class="grow"></span>
+        <button class="ghost sm" data-viewer="size">Actual size</button>
+        <button class="ghost sm" data-viewer="download">Download</button>
+        <button class="primary sm" data-viewer="close">Close</button>
+      </div>
+      <div class="shot-viewer-body"><img alt="${esc(shot?.name || page)}" src="${esc(url)}"></div>`;
+    document.body.append(viewer);
+    document.body.classList.add('has-viewer');
+    const close = () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('fullscreenchange', onFullscreen);
+      if (document.fullscreenElement === viewer) document.exitFullscreen().catch(() => {});
+      viewer.remove();
+      document.body.classList.remove('has-viewer');
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') close();
+    };
+    const onFullscreen = () => {
+      if (!document.fullscreenElement) close();
+    };
+    viewer.addEventListener('click', (e) => {
+      const act = e.target.closest('[data-viewer]')?.dataset.viewer;
+      if (act === 'close') close();
+      if (act === 'download') downloadShot(captureId, page);
+      if (act === 'size') {
+        const fit = viewer.classList.toggle('is-fit');
+        e.target.textContent = fit ? 'Actual size' : 'Fit to width';
+      }
+    });
+    document.addEventListener('keydown', onKey);
+    $('[data-viewer="close"]', viewer).focus();
+    if (viewer.requestFullscreen) {
+      try {
+        await viewer.requestFullscreen();
+        document.addEventListener('fullscreenchange', onFullscreen);
+      } catch {
+        // fall back to the overlay
+      }
+    }
   }
 
   function frameHtml() {
@@ -476,6 +556,8 @@
     const card = t.closest('.shot-card');
     const cid = t.closest('.comment')?.dataset.id;
     try {
+      if (act === 'shot-fullscreen') return openViewer(t.dataset.cap, t.dataset.page);
+      if (act === 'shot-download') return downloadShot(t.dataset.cap, t.dataset.page);
       if (act === 'whole') return startDraft(card.dataset.page, null);
       if (act === 'draft-cancel') return cancelDraft();
       if (act === 'draft-save') return saveDraft(card);
