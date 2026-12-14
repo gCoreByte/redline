@@ -320,13 +320,14 @@
         <div class="r-head"><strong>${esc(r.author)}</strong> <span class="c-time" title="${esc(r.at)}">${ago(r.at)}</span></div>
         <div class="c-body">${renderText(r.body)}</div>
       </div>`).join('');
-    return `<div class="comment${resolved ? ' is-resolved' : ''}${c.outdated ? ' is-outdated' : ''}${isAgent(c) ? ' from-agent' : ''}" data-id="${esc(ckey(c))}">
+    const stale = c.outdated && !resolved;
+    return `<div class="comment${resolved ? ' is-resolved' : ''}${stale ? ' is-outdated' : ''}${isAgent(c) ? ' from-agent' : ''}" data-id="${esc(ckey(c))}">
       <div class="c-head">
         <span class="c-id" title="Comment id">#${esc(c.id)}</span>
         ${authorTags(c)}
         ${SET && c.repoId && (showFile || !c.file) ? `<span class="tag">${esc(repoName(c.repoId))}</span>` : ''}
         <span class="c-where">${showFile ? `${esc(c.file)} · ` : ''}${rangeLabel(c)}</span>
-        ${c.outdated ? '<span class="tag warn" title="The commented lines changed after this comment was written">Outdated</span>' : ''}
+        ${stale ? '<span class="tag warn" title="The commented lines changed after this comment was written">Outdated</span>' : ''}
         ${outside ? '<span class="tag">Outside the visible diff</span>' : ''}
         ${unchanged ? `<span class="tag" title="This file has no changes${state.since ? ' since this round' : ''}, so it has no diff to show the comment in">${state.since ? 'Not in this view' : 'Unchanged file'}</span>` : ''}
         ${resolved ? '<span class="tag ok">Resolved</span>' : ''}
@@ -338,7 +339,7 @@
         <button class="ghost sm" data-act="${resolved ? 'reopen' : 'resolve'}">${resolved ? 'Reopen' : 'Resolve'}</button>
         <button class="ghost sm danger" data-act="delete">Delete</button>
       </div>
-      ${(c.outdated || outside || unchanged) && c.snippet?.length && c.startLine != null ? snippetHtml(c) : ''}
+      ${(stale || ((outside || unchanged) && !resolved)) && c.snippet?.length && c.startLine != null ? snippetHtml(c) : ''}
       ${c.shot ? `<a class="shot-link" href="screens">Open the ${esc(c.shot.name)} screenshot in Screens</a>` : ''}
       <div class="c-body">${renderText(c.body, c)}</div>
       ${SKETCHES && c.sketch ? sketchCardHtml(c.sketch, { unlink: !resolved }) : ''}

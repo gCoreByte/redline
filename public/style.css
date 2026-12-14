@@ -408,7 +408,8 @@ main { padding: 16px 20px 80vh; min-width: 0; }
 }
 .panel .comment + .comment { margin-top: 8px; }
 .comment.is-resolved { opacity: 0.65; }
-.comment.is-resolved .c-body { max-height: 2.9em; overflow: hidden; }
+.comment.is-resolved > .c-body { max-height: 2.9em; overflow: hidden; }
+.comment.is-resolved > .c-body .suggestion, .comment.is-resolved > .c-body pre { display: none; }
 .comment.from-agent { border-left: 3px solid var(--agent); }
 .comment.is-outdated { border-left: 3px solid var(--warn); }
 .comment.is-editing > .c-body { display: none; }
