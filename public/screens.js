@@ -1,0 +1,588 @@
+'use strict';
+
+(() => {
+  const { BASE, FEATURES, api, esc, renderText, ago, fragment, toast, claudeLogHtml, authorTags } = window.Redline;
+  const TOKEN = document.querySelector('meta[name="redline-token"]').content;
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const POLL_MS = 3000;
+  const state = {
+    data: null,
+    capture: null,
+    compare: null,
+    mode: 'side',
+    draft: null,
+    images: new Map(),
+    busy: false,
+    stamp: null,
+  };
+
+  const captures = () => state.data?.captures || [];
+  const captureById = (id) => captures().find((c) => c.id === id) || null;
+  const loginName = (id) => state.data?.logins.find((l) => l.id === id)?.name || id;
+
+  async function image(captureId, page) {
+    const key = `${captureId}/${page}`;
+    if (!state.images.has(key)) {
+      state.images.set(key, fetch(`${BASE}/api/screens/image/${captureId}/${page}`, { headers: { 'X-Redline-Token': TOKEN } })
+        .then((res) => (res.ok ? res.blob() : null))
+        .then((blob) => (blob ? URL.createObjectURL(blob) : null)));
+    }
+    return state.images.get(key);
+  }
+
+  async function load() {
+    state.data = await api('GET', '/api/screens');
+    const ids = captures().map((c) => c.id);
+    if (!ids.includes(state.capture)) state.capture = [...captures()].reverse().find((c) => c.source === 'local')?.id || ids[ids.length - 1] || null;
+    if (state.compare && !ids.includes(state.compare)) state.compare = null;
+    if (state.compare === null) state.compare = defaultCompare();
+    render();
+  }
+
+  function defaultCompare() {
+    const current = captureById(state.capture);
+    if (!current) return '';
+    const reference = [...captures()].reverse().find((c) => c.source === 'reference');
+    if (reference && reference.id !== current.id) return reference.id;
+    const first = captures().find((c) => c.source === 'local');
+    return first && first.id !== current.id ? first.id : '';
+  }
+
+  function render() {
+    const d = state.data;
+    $('#repo').innerHTML = `<strong>Screens</strong> <span class="dim">· ${esc(d.repo.name)} · ${esc(d.repo.branch || '')}</span>`;
+    renderSettings();
+    renderPages();
+    renderLogins();
+    renderToolbar();
+    renderShots();
+    renderClaude();
+  }
+
+  function loginOptions(selected, placeholder) {
+    return [`<option value="">${esc(placeholder)}</option>`, ...state.data.logins.map((l) => `<option value="${esc(l.id)}"${l.id === selected ? ' selected' : ''}>${esc(l.name)} (${esc(l.username)})</option>`)].join('');
+  }
+
+  function renderSettings() {
+    const form = $('#settings-form');
+    if (form.contains(document.activeElement)) return;
+    const c = state.data.config;
+    form.baseUrl.value = c.baseUrl || '';
+    form.referenceUrl.value = c.referenceUrl || '';
+    form.login.innerHTML = loginOptions(c.login, 'No login');
+    form.referenceLogin.innerHTML = loginOptions(c.referenceLogin, 'No login');
+    const pageLogin = $('#page-form').login;
+    const keep = pageLogin.value;
+    pageLogin.innerHTML = loginOptions(keep, 'Default login');
+  }
+
+  function renderPages() {
+    const { pages, suggestions } = state.data.config;
+    $('#page-list').innerHTML = pages.length ? pages.map((p) => `<li data-page="${esc(p.id)}">
+        <div class="pl-main"><b>${esc(p.name)}</b> <code>${esc(p.path)}</code></div>
+        <div class="pl-meta">${p.width}×${p.height}${p.fullPage ? ' · full page' : ''}${p.login ? ` · ${esc(loginName(p.login))}` : ''}</div>
+        <div class="pl-actions"><button class="ghost sm" data-act="edit-page">Edit</button><button class="ghost sm danger" data-act="remove-page">Remove</button></div>
+      </li>`).join('') : '<li class="muted small">Add the pages you want to screenshot below.</li>';
+    $('#suggestions').innerHTML = suggestions.length ? `<h3 class="sub">Suggested by Claude</h3><ul class="page-list suggestions">${suggestions.map((s) => `<li data-suggestion="${esc(s.id)}">
+        <div class="pl-main"><b>${esc(s.name)}</b> <code>${esc(s.path)}</code></div>
+        ${s.reason ? `<div class="pl-meta">${esc(s.reason)}</div>` : ''}
+        ${s.login ? `<div class="pl-meta">Login: ${esc(loginName(s.login))}</div>` : ''}
+        <div class="pl-actions"><button class="primary sm" data-act="accept">Add</button><button class="ghost sm" data-act="dismiss">Dismiss</button></div>
+      </li>`).join('')}</ul>` : '';
+  }
+
+  function renderLogins() {
+    const list = state.data.logins;
+    $('#login-list').innerHTML = list.length ? list.map((l) => `<li data-login="${esc(l.id)}">
+        <div class="pl-main"><b>${esc(l.name)}</b> <span class="dim">${esc(l.username)}</span></div>
+        <div class="pl-meta"><code>${esc(l.id)}</code> · ${esc(l.url)}${l.project ? ` · ${esc(l.project)}` : ''}</div>
+        <div class="pl-actions"><button class="ghost sm" data-act="edit-login">Edit</button></div>
+      </li>`).join('') : '<li class="muted small">Add a login so redline and Claude can sign in to pages that need one.</li>';
+  }
+
+  function captureLabel(c) {
+    return `${c.label} · ${new Date(c.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${c.source === 'reference' ? ' · reference' : ''}`;
+  }
+
+  function renderToolbar() {
+    const list = captures();
+    const running = state.data.running;
+    $('#btn-capture').disabled = state.busy || Boolean(running);
+    $('#btn-capture').textContent = running ? 'Capturing…' : 'Capture pages';
+    $('#btn-capture-ref').hidden = !state.data.config.referenceUrl;
+    $('#btn-capture-ref').disabled = state.busy || Boolean(running);
+    $('#sel-capture').innerHTML = list.length ? [...list].reverse().map((c) => `<option value="${esc(c.id)}"${c.id === state.capture ? ' selected' : ''}>${esc(captureLabel(c))}</option>`).join('') : '<option value="">No captures yet</option>';
+    $('#sel-compare').innerHTML = ['<option value="">Nothing</option>', ...[...list].reverse().filter((c) => c.id !== state.capture)
+      .map((c) => `<option value="${esc(c.id)}"${c.id === state.compare ? ' selected' : ''}>${esc(captureLabel(c))}</option>`)].join('');
+    $('#seg-mode').hidden = !state.compare;
+    $('#btn-delete-capture').hidden = !state.capture;
+    $('#btn-look').disabled = !list.length;
+  }
+
+  function shotComments(page) {
+    return (state.data.comments || []).filter((c) => c.shot.page === page);
+  }
+
+  function commentHtml(c, n) {
+    const resolved = c.status === 'resolved';
+    const other = c.shot.capture !== state.capture ? `<span class="tag" title="Left on ${esc(c.shot.captureLabel || c.shot.capture)}">${esc(c.shot.captureLabel || c.shot.capture)}</span>` : '';
+    return `<div class="comment${resolved ? ' is-resolved' : ''}${c.author !== 'reviewer' ? ' from-agent' : ''}" data-id="${esc(c.id)}">
+      <div class="c-head">
+        ${n ? `<span class="shot-pin">${n}</span>` : ''}
+        <span class="c-id">#${esc(c.id)}</span>
+        ${authorTags(c)}
+        ${other}
+        ${c.shot.rect ? '' : '<span class="tag">Whole page</span>'}
+        ${resolved ? '<span class="tag ok">Resolved</span>' : ''}
+        <span class="c-time" title="${esc(c.createdAt)}">${ago(c.createdAt)}</span>
+        <span class="grow"></span>
+        <button class="ghost sm" data-act="${resolved ? 'reopen' : 'resolve'}">${resolved ? 'Reopen' : 'Resolve'}</button>
+        <button class="ghost sm danger" data-act="delete">Delete</button>
+      </div>
+      <div class="c-body">${renderText(c.body, c)}</div>
+      ${(c.replies || []).map((r) => `<div class="reply${r.author === 'reviewer' ? '' : ' from-agent'}"><div class="r-head"><strong>${esc(r.author)}</strong> <span class="c-time">${ago(r.at)}</span></div><div class="c-body">${renderText(r.body)}</div></div>`).join('')}
+    </div>`;
+  }
+
+  function emptyShots() {
+    const { config } = state.data;
+    if (!config.baseUrl) return '<div class="empty"><strong>Set the app URL to get started.</strong><br>Enter the URL your app runs on in the App panel, then add the pages you want to screenshot.</div>';
+    if (!config.pages.length) return '<div class="empty"><strong>Add a page to screenshot.</strong><br>Add one in the Pages panel, or click Suggest with Claude to find the pages this change affects.</div>';
+    return '<div class="empty"><strong>No captures yet.</strong><br>Click Capture pages to screenshot every page in the list.</div>';
+  }
+
+  function renderShots() {
+    const current = captureById(state.capture);
+    if (!current) {
+      $('#shots').innerHTML = emptyShots();
+      return;
+    }
+    const compare = captureById(state.compare);
+    const cards = current.shots.map((shot) => {
+      const before = compare && compare.shots.find((s) => s.page === shot.page && s.file);
+      const mine = shotComments(shot.page);
+      const pinned = mine.filter((c) => c.shot.capture === current.id && c.shot.rect && c.status !== 'resolved');
+      let body;
+      if (shot.error) {
+        body = `<div class="shot-error">${esc(shot.error)}</div>`;
+      } else if (!before) {
+        body = `<div class="shot-frame" data-role="current">${frameHtml()}</div>${compare ? `<p class="muted small">${esc(compare.label)} has no screenshot of this page.</p>` : ''}`;
+      } else if (state.mode === 'side') {
+        body = `<div class="shot-pair">
+          <figure><figcaption>${esc(captureLabel(compare))}</figcaption><div class="shot-frame" data-role="before"><img alt="" data-cap="${esc(compare.id)}" data-page="${esc(shot.page)}"></div></figure>
+          <figure><figcaption>${esc(captureLabel(current))}</figcaption><div class="shot-frame" data-role="current">${frameHtml()}</div></figure>
+        </div>`;
+      } else {
+        body = `<div class="shot-stack mode-${state.mode}">
+          <img alt="" class="under" data-cap="${esc(compare.id)}" data-page="${esc(shot.page)}">
+          <div class="shot-frame over" data-role="current">${frameHtml()}</div>
+          ${state.mode === 'slider' ? '<input type="range" class="slider" min="0" max="100" value="50" aria-label="Move the divider">' : ''}
+        </div>`;
+      }
+      return `<section class="panel shot-card" data-page="${esc(shot.page)}">
+        <div class="shot-head">
+          <h2>${esc(shot.name)}</h2>
+          <a class="dim small" href="${esc(shot.finalUrl || shot.url)}" target="_blank" rel="noreferrer">${esc(shot.url)}</a>
+          ${shot.finalUrl && shot.finalUrl !== shot.url ? `<span class="tag warn" title="Ended up on ${esc(shot.finalUrl)}">Redirected</span>` : ''}
+          ${shot.login ? `<span class="tag">${esc(loginName(shot.login))}</span>` : ''}
+          <span class="grow"></span>
+          ${shot.file ? '<button class="ghost sm" data-act="whole">Comment on the page</button>' : ''}
+        </div>
+        ${shot.file ? '<p class="muted small">Drag across the screenshot to comment on part of it.</p>' : ''}
+        ${body}
+        <div class="shot-draft"></div>
+        <div class="shot-comments">${mine.map((c) => commentHtml(c, pinned.indexOf(c) + 1)).join('')}</div>
+      </section>`;
+    });
+    $('#shots').innerHTML = cards.join('') || '<div class="empty">This capture has no pages.</div>';
+    hydrate(current);
+  }
+
+  function frameHtml() {
+    return '<img alt="" class="current"><div class="shot-overlay"></div>';
+  }
+
+  async function hydrate(current) {
+    for (const card of document.querySelectorAll('.shot-card')) {
+      const page = card.dataset.page;
+      const img = $('img.current', card);
+      if (img) img.src = (await image(current.id, page)) || '';
+      for (const other of card.querySelectorAll('img[data-cap]')) other.src = (await image(other.dataset.cap, other.dataset.page)) || '';
+      const overlay = $('.shot-overlay', card);
+      if (overlay) drawPins(overlay, current, page);
+      const slider = $('.slider', card);
+      if (slider) setSlider(card, slider.value);
+      if (state.draft && state.draft.page === page) showDraft(card);
+    }
+  }
+
+  function drawPins(overlay, current, page) {
+    const shot = current.shots.find((s) => s.page === page);
+    overlay.innerHTML = '';
+    if (!shot || !shot.width) return;
+    const pins = shotComments(page).filter((c) => c.shot.capture === current.id && c.shot.rect && c.status !== 'resolved');
+    pins.forEach((c, i) => placeBox(overlay, shot, c.shot.rect, `shot-box${c.author !== 'reviewer' ? ' from-agent' : ''}`, String(i + 1), c.id));
+    if (state.draft && state.draft.page === page && state.draft.rect) placeBox(overlay, shot, state.draft.rect, 'shot-box is-draft', '');
+  }
+
+  function placeBox(overlay, shot, r, cls, label, id) {
+    const el = document.createElement('div');
+    el.className = cls;
+    el.style.left = `${(r.x / shot.width) * 100}%`;
+    el.style.top = `${(r.y / shot.height) * 100}%`;
+    el.style.width = `${(r.w / shot.width) * 100}%`;
+    el.style.height = `${(r.h / shot.height) * 100}%`;
+    if (label) el.dataset.label = label;
+    if (id) el.dataset.comment = id;
+    overlay.append(el);
+    return el;
+  }
+
+  function setSlider(card, value) {
+    const over = $('.over', card);
+    if (over) over.style.clipPath = `inset(0 0 0 ${value}%)`;
+  }
+
+  function showDraft(card) {
+    const slot = $('.shot-draft', card);
+    if (slot.firstChild) return;
+    slot.append(fragment(`<div class="draft">
+      <div class="draft-label">${state.draft.rect ? 'Comment on the marked region' : 'Comment on the whole page'}</div>
+      <textarea rows="3" placeholder="What should change here?"></textarea>
+      <div class="draft-actions"><span class="hint">Press ⌘Enter to save or Esc to cancel.</span><span class="grow"></span><button class="ghost sm" data-act="draft-cancel">Cancel</button><button class="primary sm" data-act="draft-save">Save comment</button></div>
+    </div>`));
+    $('textarea', slot).focus();
+  }
+
+  function startDraft(page, rect) {
+    state.draft = { page, rect };
+    document.querySelectorAll('.shot-draft').forEach((el) => { el.innerHTML = ''; });
+    const card = document.querySelector(`.shot-card[data-page="${CSS.escape(page)}"]`);
+    const overlay = $('.shot-overlay', card);
+    if (overlay) drawPins(overlay, captureById(state.capture), page);
+    showDraft(card);
+  }
+
+  function cancelDraft() {
+    state.draft = null;
+    renderShots();
+  }
+
+  async function saveDraft(card) {
+    const text = $('.shot-draft textarea', card).value.trim();
+    if (!text) return toast('Write a comment first.');
+    try {
+      await api('POST', '/api/comments', { body: text, shot: { capture: state.capture, page: state.draft.page, rect: state.draft.rect } });
+      state.draft = null;
+      await load();
+      toast('Comment saved. It shows in the review too.');
+    } catch (err) {
+      toast(err.message);
+    }
+  }
+
+  function bindDrawing() {
+    let drag = null;
+    document.addEventListener('pointerdown', (e) => {
+      const overlay = e.target.closest('.shot-overlay');
+      if (!overlay || e.button !== 0) return;
+      const card = overlay.closest('.shot-card');
+      const shot = captureById(state.capture)?.shots.find((s) => s.page === card.dataset.page);
+      if (!shot?.width) return;
+      e.preventDefault();
+      overlay.setPointerCapture(e.pointerId);
+      const box = overlay.getBoundingClientRect();
+      const toImg = (ev) => ({
+        x: Math.min(Math.max(ev.clientX - box.left, 0), box.width) * (shot.width / box.width),
+        y: Math.min(Math.max(ev.clientY - box.top, 0), box.height) * (shot.height / box.height),
+      });
+      drag = { overlay, card, shot, start: toImg(e), toImg, el: null };
+    });
+    document.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      const p = drag.toImg(e);
+      const r = { x: Math.min(p.x, drag.start.x), y: Math.min(p.y, drag.start.y), w: Math.abs(p.x - drag.start.x), h: Math.abs(p.y - drag.start.y) };
+      drag.rect = r;
+      if (!drag.el) drag.el = placeBox(drag.overlay, drag.shot, r, 'shot-box is-draft', '');
+      drag.el.style.left = `${(r.x / drag.shot.width) * 100}%`;
+      drag.el.style.top = `${(r.y / drag.shot.height) * 100}%`;
+      drag.el.style.width = `${(r.w / drag.shot.width) * 100}%`;
+      drag.el.style.height = `${(r.h / drag.shot.height) * 100}%`;
+    });
+    document.addEventListener('mousedown', (e) => {
+      if (e.target.closest('.shot-overlay')) e.preventDefault();
+    });
+    document.addEventListener('pointercancel', () => {
+      if (!drag) return;
+      drag.el?.remove();
+      drag = null;
+    });
+    document.addEventListener('pointerup', () => {
+      if (!drag) return;
+      const { rect, card } = drag;
+      drag = null;
+      if (!rect || rect.w < 8 || rect.h < 8) {
+        const c = captureById(state.capture);
+        const overlay = $('.shot-overlay', card);
+        if (overlay) drawPins(overlay, c, card.dataset.page);
+        return;
+      }
+      startDraft(card.dataset.page, { x: Math.round(rect.x), y: Math.round(rect.y), w: Math.round(rect.w), h: Math.round(rect.h) });
+    });
+  }
+
+  async function capture(reference) {
+    state.busy = true;
+    renderToolbar();
+    toast(reference ? 'Capturing the reference host…' : 'Capturing pages…', 60000);
+    try {
+      const result = await api('POST', '/api/screens/capture', { reference });
+      state.capture = reference ? state.capture || result.id : result.id;
+      state.compare = null;
+      const failed = result.shots.filter((s) => s.error).length;
+      toast(failed ? `Captured ${result.shots.length - failed} of ${result.shots.length} pages. Check the failed ones below.` : `Captured ${result.shots.length} page${result.shots.length === 1 ? '' : 's'}.`);
+    } catch (err) {
+      toast(err.message, 6000);
+    } finally {
+      state.busy = false;
+      await load();
+    }
+  }
+
+  function formData(form) {
+    const out = {};
+    for (const el of form.elements) {
+      if (!el.name) continue;
+      out[el.name] = el.type === 'checkbox' ? el.checked : el.value;
+    }
+    return out;
+  }
+
+  function resetPageForm() {
+    const form = $('#page-form');
+    form.reset();
+    form.id.value = '';
+    $('#page-submit').textContent = 'Add page';
+    $('#page-cancel').hidden = true;
+  }
+
+  function editPage(id) {
+    const p = state.data.config.pages.find((x) => x.id === id);
+    const form = $('#page-form');
+    form.id.value = p.id;
+    form.path.value = p.path;
+    form.name.value = p.name;
+    form.login.value = p.login || '';
+    form.width.value = p.width;
+    form.height.value = p.height;
+    form.fullPage.checked = p.fullPage !== false;
+    $('#page-submit').textContent = 'Save page';
+    $('#page-cancel').hidden = false;
+    form.path.focus();
+  }
+
+  function openLoginForm(id) {
+    const form = $('#login-form');
+    form.reset();
+    form.hidden = false;
+    const l = id ? state.data.logins.find((x) => x.id === id) : null;
+    form.id.value = l ? l.id : '';
+    for (const key of ['name', 'url', 'project', 'username', 'usernameSelector', 'passwordSelector', 'submitSelector']) form[key].value = l?.[key] || '';
+    form.password.placeholder = l?.hasPassword ? 'Leave empty to keep the saved password' : '';
+    form.password.required = !l;
+    $('#login-delete').hidden = !l;
+    form.name.focus();
+  }
+
+  let claudeTimer = null;
+  function renderClaude() {
+    const run = state.data.claude;
+    const box = $('#claude-box');
+    if (!run || run.status === 'idle' || run.status === 'disabled' || !['pages', 'look'].includes(run.kind)) {
+      box.hidden = true;
+      return;
+    }
+    box.hidden = false;
+    $('#claude-status').textContent = run.running ? 'Working…' : run.status === 'done' ? 'Done' : run.status;
+    $('#claude-stop').hidden = !run.running;
+    $('#claude-log').innerHTML = claudeLogHtml(run.log.slice(-40));
+    clearTimeout(claudeTimer);
+    if (run.running) claudeTimer = setTimeout(pollClaude, 1500);
+  }
+
+  async function pollClaude() {
+    const run = await api('GET', '/api/claude').catch(() => null);
+    if (!run) return;
+    const finished = state.data.claude?.running && !run.running;
+    state.data.claude = run;
+    if (finished) await load();
+    else renderClaude();
+  }
+
+  async function startClaude(kind) {
+    try {
+      state.data.claude = await api('POST', '/api/claude/start', { kind });
+      renderClaude();
+    } catch (err) {
+      toast(err.message, 5000);
+    }
+  }
+
+  document.addEventListener('click', async (e) => {
+    const t = e.target.closest('[data-act]');
+    if (!t) return;
+    const act = t.dataset.act;
+    const card = t.closest('.shot-card');
+    const cid = t.closest('.comment')?.dataset.id;
+    try {
+      if (act === 'whole') return startDraft(card.dataset.page, null);
+      if (act === 'draft-cancel') return cancelDraft();
+      if (act === 'draft-save') return saveDraft(card);
+      if (act === 'resolve' || act === 'reopen') {
+        await api('PATCH', `/api/comments/${cid}`, { status: act === 'resolve' ? 'resolved' : 'open' });
+        return load();
+      }
+      if (act === 'delete') {
+        if (!window.confirm('Delete this comment?')) return;
+        await api('DELETE', `/api/comments/${cid}`);
+        return load();
+      }
+      if (act === 'edit-page') return editPage(t.closest('[data-page]').dataset.page);
+      if (act === 'remove-page') {
+        await api('DELETE', `/api/screens/pages/${t.closest('[data-page]').dataset.page}`);
+        return load();
+      }
+      if (act === 'accept' || act === 'dismiss') {
+        const sid = t.closest('[data-suggestion]').dataset.suggestion;
+        const s = state.data.config.suggestions.find((x) => x.id === sid);
+        if (act === 'accept') await api('POST', '/api/screens/pages', { name: s.name, path: s.path, login: s.login, suggestion: s.id });
+        else await api('DELETE', `/api/screens/suggestions/${sid}`);
+        return load();
+      }
+      if (act === 'edit-login') return openLoginForm(t.closest('[data-login]').dataset.login);
+    } catch (err) {
+      toast(err.message, 5000);
+    }
+    return null;
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (!e.target.closest('.shot-draft')) return;
+    if (e.key === 'Escape') cancelDraft();
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) saveDraft(e.target.closest('.shot-card'));
+  });
+
+  document.addEventListener('input', (e) => {
+    if (e.target.classList.contains('slider')) setSlider(e.target.closest('.shot-card'), e.target.value);
+  });
+
+  $('#settings-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await api('POST', '/api/screens/settings', formData(e.target));
+      document.activeElement.blur();
+      toast('Saved.');
+      await load();
+    } catch (err) {
+      toast(err.message, 5000);
+    }
+  });
+
+  $('#page-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const body = formData(e.target);
+    try {
+      if (body.id) await api('PATCH', `/api/screens/pages/${body.id}`, body);
+      else await api('POST', '/api/screens/pages', body);
+      resetPageForm();
+      await load();
+    } catch (err) {
+      toast(err.message, 5000);
+    }
+  });
+  $('#page-cancel').addEventListener('click', resetPageForm);
+
+  $('#btn-add-login').addEventListener('click', () => openLoginForm(null));
+  $('#login-cancel').addEventListener('click', () => { $('#login-form').hidden = true; });
+  $('#login-delete').addEventListener('click', async () => {
+    const id = $('#login-form').id.value;
+    if (!window.confirm('Delete this login? Pages that use it will need another one.')) return;
+    try {
+      await api('DELETE', `/api/logins/${id}`);
+      $('#login-form').hidden = true;
+      await load();
+    } catch (err) {
+      toast(err.message, 5000);
+    }
+  });
+  $('#login-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const body = formData(e.target);
+    try {
+      if (body.id) await api('PATCH', `/api/logins/${body.id}`, body);
+      else await api('POST', '/api/logins', body);
+      e.target.hidden = true;
+      await load();
+      toast('Login saved.');
+    } catch (err) {
+      toast(err.message, 5000);
+    }
+  });
+
+  $('#btn-capture').addEventListener('click', () => capture(false));
+  $('#btn-capture-ref').addEventListener('click', () => capture(true));
+  $('#btn-suggest').addEventListener('click', () => startClaude('pages'));
+  $('#btn-look').addEventListener('click', () => startClaude('look'));
+  $('#claude-stop').addEventListener('click', async () => {
+    state.data.claude = await api('POST', '/api/claude/stop');
+    renderClaude();
+  });
+  $('#btn-delete-capture').addEventListener('click', async () => {
+    if (!window.confirm('Delete this capture and its screenshots?')) return;
+    try {
+      await api('DELETE', `/api/screens/captures/${state.capture}`);
+      state.capture = null;
+      state.compare = null;
+      await load();
+    } catch (err) {
+      toast(err.message, 5000);
+    }
+  });
+  $('#sel-capture').addEventListener('change', (e) => {
+    state.capture = e.target.value;
+    state.compare = null;
+    state.draft = null;
+    state.compare = defaultCompare();
+    render();
+  });
+  $('#sel-compare').addEventListener('change', (e) => {
+    state.compare = e.target.value;
+    renderToolbar();
+    renderShots();
+  });
+  $('#seg-mode').addEventListener('change', (e) => {
+    state.mode = e.target.value;
+    renderShots();
+  });
+
+  async function poll() {
+    try {
+      const fp = await api('GET', '/api/fingerprint');
+      const stamp = `${fp.screens}|${fp.comments}`;
+      if (state.stamp && stamp !== state.stamp && !state.draft && !state.busy && !document.querySelector('form:focus-within')) await load();
+      state.stamp = stamp;
+    } catch {
+      // hub restarting
+    }
+    setTimeout(poll, POLL_MS);
+  }
+
+  if (!FEATURES.has('screens')) {
+    $('#shots').innerHTML = '<div class="empty"><strong>Screenshots aren\'t available here.</strong><br>They need Chrome on your Mac, so they don\'t work in the Docker hub.</div>';
+    return;
+  }
+  bindDrawing();
+  load().then(poll).catch((err) => {
+    $('#shots').innerHTML = `<div class="empty">${esc(err.message)}</div>`;
+  });
+})();

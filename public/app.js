@@ -4,6 +4,7 @@
   const { FEATURES, api, esc, renderText, ago, fragment, toast, claudeLogHtml, isAgent, authorTags } = window.Redline;
   const SET = FEATURES.has('set');
   const SKETCHES = FEATURES.has('sketches') && !SET;
+  if (SET) document.getElementById('screens-link')?.setAttribute('hidden', '');
   const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
   const LARGE_FILE_LINES = 1500;
   const EXPAND_STEP = 20;
@@ -338,6 +339,7 @@
         <button class="ghost sm danger" data-act="delete">Delete</button>
       </div>
       ${(c.outdated || outside || unchanged) && c.snippet?.length && c.startLine != null ? snippetHtml(c) : ''}
+      ${c.shot ? `<a class="shot-link" href="screens">On the screenshot of ${esc(c.shot.name)}${c.shot.rect ? ', a marked region' : ''} · open Screens</a>` : ''}
       <div class="c-body">${renderText(c.body, c)}</div>
       ${SKETCHES && c.sketch ? sketchCardHtml(c.sketch, { unlink: !resolved }) : ''}
       ${replies}

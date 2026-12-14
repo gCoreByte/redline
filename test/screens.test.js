@@ -1,0 +1,139 @@
+'use strict';
+
+process.env.REDLINE_HOME = require('node:fs').mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'redline-home-'));
+
+const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
+const fs = require('node:fs');
+const http = require('node:http');
+const os = require('node:os');
+const path = require('node:path');
+const test = require('node:test');
+const store = require('../lib/store');
+const gitLib = require('../lib/git');
+const screens = require('../lib/screens');
+const logins = require('../lib/logins');
+const { findChrome } = require('../lib/browser');
+
+const BIN = path.join(__dirname, '..', 'bin', 'redline');
+const cli = (cwd, args) => execFileSync(process.execPath, [BIN, ...args], { cwd, stdio: 'pipe', env: process.env }).toString();
+
+function sandbox() {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'redline-shots-')));
+  const run = (...args) => execFileSync('git', args, { cwd: dir, stdio: 'pipe' }).toString();
+  run('init', '-q', '-b', 'main');
+  run('config', 'user.email', 'test@example.com');
+  run('config', 'user.name', 'Test');
+  fs.writeFileSync(path.join(dir, 'page.html'), '<h1>Hi</h1>\n');
+  run('add', '.');
+  run('commit', '-qm', 'one');
+  fs.writeFileSync(path.join(dir, 'page.html'), '<h1>Hello</h1>\n');
+  return { dir, run };
+}
+
+function fakeApp() {
+  const server = http.createServer((req, res) => {
+    const signedIn = /session=ok/.test(req.headers.cookie || '');
+    if (req.url.startsWith('/login') && req.method === 'POST') {
+      let body = '';
+      req.on('data', (c) => { body += c; });
+      req.on('end', () => {
+        const form = new URLSearchParams(body);
+        const ok = form.get('email') === 'tester@example.com' && form.get('pw') === 'local-test-pw';
+        const back = new URL(req.url, 'http://x').searchParams.get('back') || '/';
+        res.writeHead(302, ok ? { 'Set-Cookie': 'session=ok; Path=/', Location: back } : { Location: req.url });
+        res.end();
+      });
+      return;
+    }
+    if (req.url.startsWith('/login')) {
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      res.end(`<form method="post" action="${req.url}"><input name="email" type="email"><input name="pw" type="password"><button type="submit">Sign in</button></form>`);
+      return;
+    }
+    if (req.url === '/private' && !signedIn) {
+      res.writeHead(302, { Location: '/login?back=/private' });
+      res.end();
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    res.end(`<body style="margin:0;font:16px sans-serif"><div style="height:1400px;background:linear-gradient(#fff,#ccd)"><h1>${req.url === '/private' ? 'Secret dashboard' : 'Public home'}</h1></div></body>`);
+  });
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, url: `http://127.0.0.1:${server.address().port}` })));
+}
+
+test('logins never expose passwords and are stored privately', async () => {
+  const login = await logins.create({ name: 'Admin local', url: 'http://localhost:4000/login', project: 'shop-api', username: 'bot', password: 'secret-value' });
+  assert.equal(login.id, 'admin-local');
+  assert.equal(login.password, undefined);
+  assert.equal(login.hasPassword, true);
+  const file = path.join(process.env.REDLINE_HOME, 'logins.json');
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assert.equal((await logins.list({ project: '/Users/x/dev/shop-api' })).length, 1);
+  assert.equal((await logins.list({ project: '/Users/x/dev/blog' })).length, 0);
+  const updated = await logins.update('admin-local', { username: 'bot2', password: '' });
+  assert.equal(updated.username, 'bot2');
+  assert.equal((await logins.get('admin-local')).password, 'secret-value');
+  await assert.rejects(logins.create({ name: 'x', url: 'ftp://nope', username: 'a', password: 'b' }), /http/);
+  await logins.remove('admin-local');
+});
+
+test('pages, suggestions and screenshot comments', async () => {
+  const { dir } = sandbox();
+  await screens.saveSettings(dir, { baseUrl: 'http://localhost:3000/' });
+  assert.equal((await screens.readConfig(dir)).baseUrl, 'http://localhost:3000');
+  const page = await screens.addPage(dir, { path: 'settings', name: 'Settings' });
+  assert.deepEqual([page.id, page.path, page.width], ['settings', '/settings', 1440]);
+  await assert.rejects(screens.addPage(dir, { path: '/settings' }), /already/);
+  const s = await screens.suggest(dir, { path: 'http://localhost:3000/orders?x=1', name: 'Orders', reason: 'New table' });
+  assert.equal(s.path, '/orders?x=1');
+  assert.equal((await screens.suggest(dir, { path: '/settings' })).duplicate, true);
+  await screens.addPage(dir, { path: s.path, name: s.name, suggestion: s.id });
+  assert.equal((await screens.readConfig(dir)).suggestions.length, 0);
+  assert.match(cli(dir, ['shots']), /settings {2}\/settings/);
+  cli(dir, ['shots', 'suggest', '/profile', '--name', 'Profile', '--reason', 'Avatar moved']);
+  assert.equal((await screens.readConfig(dir)).suggestions[0].by, 'claude');
+
+  const capDir = path.join(screens.paths(dir).captures, 'c1-abcd');
+  fs.mkdirSync(capDir, { recursive: true });
+  fs.writeFileSync(path.join(capDir, 'settings.png'), 'png');
+  fs.writeFileSync(path.join(capDir, 'capture.json'), JSON.stringify({ id: 'c1-abcd', n: 1, label: 'Capture 1', source: 'local', shots: [{ page: 'settings', name: 'Settings', url: 'http://localhost:3000/settings', file: 'settings.png', width: 1440, height: 2000 }] }));
+  cli(dir, ['comment', '--shot', 'c1-abcd/settings@10,20,300,40', '--kind', 'issue', 'Tabs overlap the heading']);
+  const md = cli(dir, ['list']);
+  assert.match(md, /## Screenshots/);
+  assert.match(md, /region at x 10–310, y 20–60/);
+  assert.ok(md.includes(path.join(capDir, 'settings.png')));
+  assert.match(md, /redline shots capture --page settings/);
+  assert.match(cli(dir, ['list', '--ids']), /screenshot settings/);
+  assert.throws(() => cli(dir, ['comment', '--shot', 'c1-abcd/missing', 'x']), /doesn't exist/);
+
+  const data = await store.load(dir);
+  const info = await gitLib.repoInfo(dir);
+  await assert.rejects(store.withLock(dir, async () => screens.shotRef(dir, await screens.getCapture(dir, 'nope'), { page: 'settings' })), /No capture/);
+  assert.equal(data.comments[0].shot.rect.w, 300);
+  assert.ok(info);
+});
+
+test('capturing signs in with a saved login and leaves the repository untouched', { skip: !findChrome() && 'Chrome is not installed' }, async () => {
+  const { dir, run } = sandbox();
+  const before = run('status', '--porcelain', '--ignored');
+  const app = await fakeApp();
+  try {
+    await logins.create({ name: 'Tester', url: `${app.url}/login`, username: 'tester@example.com', password: 'local-test-pw' });
+    await screens.saveSettings(dir, { baseUrl: app.url });
+    await screens.addPage(dir, { path: '/', name: 'Home', width: 800, height: 600 });
+    await screens.addPage(dir, { path: '/private', name: 'Dashboard', login: 'tester', width: 800, height: 600, fullPage: false });
+    const capture = await screens.capture(dir, {});
+    assert.deepEqual(capture.shots.map((s) => s.error || null), [null, null]);
+    const [home, dash] = capture.shots;
+    assert.equal(home.width, 800);
+    assert.ok(home.height >= 1400, `full-page height was ${home.height}`);
+    assert.equal(dash.height, 600);
+    assert.match(dash.finalUrl, /\/private$/);
+    const png = fs.readFileSync(screens.imageFile(dir, capture.id, 'dashboard'));
+    assert.equal(png.subarray(1, 4).toString(), 'PNG');
+    assert.equal(run('status', '--porcelain', '--ignored'), before);
+  } finally {
+    app.server.close();
+  }
+});

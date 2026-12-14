@@ -137,6 +137,27 @@ You can also start a build from imagination: click **Send to Claude** on the ske
 
 Sketches aren't available in review sets or in Docker. Finishing a review removes its sketches from the review, but they stay in imagination.
 
+## Screens
+
+When a change affects how pages look, open **Screens** in the top bar. redline screenshots the pages with Chrome (headless, with its own profiles under `~/.redline/browser`), so you can compare them and comment on what you see.
+
+1. **Set up the app.** Enter the URL your app runs on, for example `http://localhost:3000`. To compare against the old code, also enter a reference URL such as your staging host.
+2. **Add logins** for pages that need someone signed in. A login has a name, the sign-in page URL, a username and a password, and optionally a project so it's offered only in that repository. redline finds the sign-in form by itself; fill in the selectors only when it can't. Logins are stored in `~/.redline/logins.json`, readable only by you, and their passwords never leave redline: Claude sees only the login's id and username.
+3. **Add pages:** a path, a name, a login and a window size. Click **Suggest with Claude** to have Claude read the diff, work out which pages it changes and suggest them with the right login. Click **Add** on the suggestions you want.
+4. **Click Capture pages.** If a page shows a sign-in form, redline signs in with the page's login and tries again. Each capture is kept, so capture again after a change and pick what to **Compare with**: an earlier capture or a reference capture. View the two **side by side**, with a **slider**, or as a **difference** that lights up only what changed.
+5. **Comment** by dragging across a screenshot to mark a region, or click **Comment on the page**. Screenshot comments show in the review like any other, and **Send to Claude** hands them over with the image and the marked region. Claude can recapture the page to check its fix.
+6. **Click Look with Claude** to have Claude look at the screenshots and flag visual problems on them.
+
+From the command line, and for Claude Code:
+
+- `redline shots` lists the pages and captures with the path of every image.
+- `redline shots capture [--page <id>] [--reference]` takes new screenshots.
+- `redline shots url <url> --login <id>` screenshots any URL, signed in.
+- `redline logins` lists the logins for the repository, without passwords.
+- `redline comment --shot <capture>/<page>@x,y,w,h '<text>'` flags something on a screenshot.
+
+Finishing a review deletes its captures but keeps the page list. Screens aren't available in Docker, because they need Chrome on your Mac.
+
 ## Review rounds
 
 Sending a review to Claude starts a new round automatically. To start one yourself, open the ⋯ menu and click **Start a new review round**. Then pick **Since round N** from the dropdown in the top bar to see only what changed after that point. Lines removed in that view show the round's version, so comment on removed lines from **All changes**.

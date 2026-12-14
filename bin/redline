@@ -10,6 +10,9 @@ const store = require('../lib/store');
 const { createServer } = require('../lib/server');
 const { loadConfig, HOME } = require('../lib/config');
 const background = require('../lib/background');
+const screens = require('../lib/screens');
+const logins = require('../lib/logins');
+const browserLib = require('../lib/browser');
 
 const HELP = `redline: review git changes locally and leave comments for Claude Code
 
@@ -46,6 +49,19 @@ Reviewing as Claude Code
       Flag something for the reviewer. Without a line, the comment covers the whole file.
       --old points at removed lines, numbered as in the base version. Reads the text from
       stdin when you leave it out. The author is claude (set another with --as <name>).
+
+Screenshots (for you and Claude Code)
+  redline shots                   List the pages, captures (with image paths) and page suggestions.
+  redline shots capture [--page <id>]... [--reference] [--label <text>]
+      Screenshot the pages (all, or the ones given) and print where each image is. --reference
+      captures the reference host (e.g. staging) instead of the app URL. Signs in with each page's login.
+  redline shots suggest <path> [--name <text>] [--login <id>] [--reason <text>]
+      Suggest a page for the reviewer to add to the page list.
+  redline shots url <url> [--login <id>] [--width 1440] [--height 900]
+      Screenshot any URL, signing in with the login first if the page asks for it. Prints the image path.
+  redline logins                  List the saved logins for this repository (passwords are never shown).
+  redline comment --shot <capture>/<page>[@x,y,w,h] [--kind ...] <text>
+      Flag something on a screenshot, optionally on a region of it.
 
 The comment commands accept -C <repo-path> to work on another repository.
 redline never writes into your repositories: everything lives in ${HOME}.
@@ -87,6 +103,14 @@ function parseArgs(argv) {
     else if (a === '--old') opts.old = true;
     else if (a === '--general') opts.general = true;
     else if (a === '--kind') opts.kind = argv[++i];
+    else if (a === '--reference') opts.reference = true;
+    else if (a === '--page') (opts.pages = opts.pages || []).push(argv[++i]);
+    else if (a === '--label') opts.label = argv[++i];
+    else if (a === '--login') opts.login = argv[++i];
+    else if (a === '--reason') opts.reason = argv[++i];
+    else if (a === '--width') opts.width = Number(argv[++i]);
+    else if (a === '--height') opts.height = Number(argv[++i]);
+    else if (a === '--shot') opts.shot = argv[++i];
     else if (a === '-C') opts.cwd = path.resolve(argv[++i]);
     else if (a === '-h' || a === '--help') opts.help = true;
     else opts._.push(a);
@@ -219,8 +243,24 @@ async function readStdin() {
   return Buffer.concat(chunks).toString('utf8');
 }
 
+async function shotFields(opts) {
+  const m = /^([a-z0-9-]+)\/([a-z0-9-]+)(?:@(\d+),(\d+),(\d+),(\d+))?$/.exec(opts.shot || '');
+  if (!m) fail('--shot takes <capture>/<page>, optionally with @x,y,w,h. Run `redline shots` to see the ids.');
+  const root = await resolveRoot(opts.cwd);
+  let capture;
+  try {
+    capture = await screens.getCapture(root, m[1]);
+    const rect = m[3] ? { x: Number(m[3]), y: Number(m[4]), w: Number(m[5]), h: Number(m[6]) } : null;
+    return screens.shotRef(root, capture, { page: m[2], rect });
+  } catch (err) {
+    return fail(err.message);
+  }
+}
+
 async function addComment(opts) {
   const args = opts._.slice(1);
+  const shot = opts.shot ? await shotFields(opts) : null;
+  if (shot) opts.general = true;
   const location = opts.general ? { file: null, startLine: null, endLine: null } : parseLocation(args.shift() || '');
   if (!opts.general && !location.file) fail('usage: redline comment <file>[:<line>[-<end>]] <text>, or redline comment --general <text>');
   const text = args.join(' ').trim() || (await readStdin()).trim();
@@ -228,7 +268,7 @@ async function addComment(opts) {
   if (opts.kind && !store.KINDS.includes(opts.kind)) fail(`--kind must be one of: ${store.KINDS.join(', ')}`);
   return withData(opts, async (data, info) => {
     try {
-      const c = await store.addComment(data, info, { ...location, side: opts.old ? 'old' : 'new', body: text, author: opts.as, kind: opts.kind, strict: true });
+      const c = await store.addComment(data, info, { ...location, side: opts.old ? 'old' : 'new', body: text, author: opts.as, kind: opts.kind, strict: true, shot });
       console.log(`Added comment ${c.id}`);
     } catch (err) {
       fail(err.message);
@@ -247,6 +287,84 @@ async function printDiff(opts) {
     ? `# Line numbers on + lines refer to the file as of commit ${info.targetShort}.`
     : '# Line numbers on + lines refer to the working-tree file. Untracked files show as new.');
   process.stdout.write(text);
+}
+
+function printCapture(capture) {
+  console.log(`Capture ${capture.id} · ${capture.label} · ${capture.base}`);
+  for (const shot of capture.shots) {
+    const where = shot.file ? path.join(path.dirname(screens.imageFile(capture.root, capture.id, shot.page)), shot.file) : null;
+    console.log(`  ${shot.page}  ${shot.url}`);
+    console.log(shot.error ? `    failed: ${shot.error}` : `    ${where}  (${shot.width}×${shot.height})`);
+  }
+}
+
+async function shotsCommand(opts) {
+  const sub = opts._[1];
+  const root = await resolveRoot(opts.cwd);
+  try {
+    if (!sub) {
+      const { config, captures } = await screens.state(root, root);
+      console.log(`App URL: ${config.baseUrl || '(not set)'}${config.login ? ` · login ${config.login}` : ''}`);
+      console.log(`Reference URL: ${config.referenceUrl || '(not set)'}${config.referenceLogin ? ` · login ${config.referenceLogin}` : ''}`);
+      console.log('\nPages:');
+      if (!config.pages.length) console.log('  none yet');
+      for (const p of config.pages) console.log(`  ${p.id}  ${p.path}  "${p.name}"  ${p.width}×${p.height}${p.login ? `  login ${p.login}` : ''}`);
+      if (config.suggestions.length) {
+        console.log('\nSuggested pages (waiting for the reviewer):');
+        for (const sg of config.suggestions) console.log(`  ${sg.path}  "${sg.name}"${sg.reason ? `  ${sg.reason}` : ''}`);
+      }
+      console.log('\nCaptures:');
+      if (!captures.length) console.log('  none yet');
+      for (const c of captures) printCapture({ ...c, root });
+      return;
+    }
+    if (sub === 'capture') {
+      const capture = await screens.capture(root, { reference: opts.reference, label: opts.label, only: opts.pages || null, config: loadConfig() });
+      return printCapture({ ...capture, root });
+    }
+    if (sub === 'suggest') {
+      const result = await screens.suggest(root, { path: opts._[2], name: opts.name, login: opts.login, reason: opts.reason }, opts.as);
+      return console.log(result.duplicate ? `${result.path} is already listed or suggested.` : `Suggested ${result.path}`);
+    }
+    if (sub === 'url') {
+      const url = opts._[2];
+      if (!/^https?:\/\//.test(url || '')) fail('usage: redline shots url <http(s) url> [--login <id>]');
+      const login = opts.login ? await logins.get(opts.login) : null;
+      const browser = await browserLib.launch({ config: loadConfig(), profile: opts.login || 'default' });
+      try {
+        const tab = await browser.newPage({ width: opts.width || 1440, height: opts.height || 900 });
+        let finalUrl = await tab.goto(url);
+        if (login && await tab.evaluate(logins.NEEDS_LOGIN)) {
+          await logins.signIn(tab, login, { here: true });
+          finalUrl = await tab.goto(url);
+        }
+        const dir = path.join(store.storePaths(root).dir, 'screens', 'adhoc');
+        await fs.mkdir(dir, { recursive: true });
+        const file = path.join(dir, `${new Date().toISOString().replace(/[:.]/g, '-')}.png`);
+        await fs.writeFile(file, await tab.screenshot({ fullPage: true }));
+        console.log(file);
+        if (finalUrl !== url) console.log(`(ended up on ${finalUrl})`);
+      } finally {
+        await browser.close();
+      }
+      return;
+    }
+  } catch (err) {
+    return fail(err.message);
+  }
+  fail(`unknown shots command ${sub}. Run redline --help.`);
+}
+
+async function loginsCommand(opts) {
+  let project = null;
+  try {
+    project = await gitLib.repoRoot(opts.cwd);
+  } catch {
+    project = null;
+  }
+  const list = await logins.list({ project });
+  if (!list.length) return console.log('No logins saved. Add them on the Screens page in redline.');
+  for (const l of list) console.log(`${l.id}  ${l.name}  ${l.username} at ${l.url}${l.project ? `  (project ${l.project})` : ''}`);
 }
 
 async function main() {
@@ -310,6 +428,10 @@ async function main() {
       return addComment(opts);
     case 'diff':
       return printDiff(opts);
+    case 'shots':
+      return shotsCommand(opts);
+    case 'logins':
+      return loginsCommand(opts);
     case 'path':
       return console.log(store.storePaths(await resolveRoot(opts.cwd)).review);
     case 'help':

@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="redline-token" content="__REDLINE_TOKEN__">
+  <meta name="redline-base" content="__REDLINE_BASE__">
+  <meta name="redline-features" content="__REDLINE_FEATURES__">
+  <title>redline · screens</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/common.js" defer></script>
+  <script src="/screens.js" defer></script>
+</head>
+<body class="screens-page">
+  <header class="topbar">
+    <a class="brand" id="brand" href="/"><span class="mark" aria-hidden="true"></span>redline</a>
+    <div class="repo" id="repo"><strong>Screens</strong></div>
+    <div class="grow"></div>
+    <a class="ghost-link" href="./">← Back to the review</a>
+  </header>
+  <div class="screens-layout">
+    <aside class="screens-side">
+      <section class="panel">
+        <h2>App</h2>
+        <form id="settings-form" class="stack">
+          <label class="field"><span>App URL</span><input name="baseUrl" placeholder="http://localhost:3000" autocomplete="off" spellcheck="false"></label>
+          <label class="field"><span>Default login</span><select name="login" class="login-select"></select></label>
+          <label class="field"><span>Reference URL (optional)</span><input name="referenceUrl" placeholder="https://staging.example.com" autocomplete="off" spellcheck="false"></label>
+          <label class="field"><span>Reference login</span><select name="referenceLogin" class="login-select"></select></label>
+          <p class="muted small">The reference host runs the old code, so you can compare against it. Leave it empty to compare with earlier captures only.</p>
+          <div class="draft-actions"><span class="grow"></span><button class="primary sm" type="submit">Save</button></div>
+        </form>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><h2>Pages</h2><span class="grow"></span><button class="ghost sm" id="btn-suggest" data-feature="claude">Suggest with Claude</button></div>
+        <ul class="page-list" id="page-list"></ul>
+        <div id="suggestions"></div>
+        <form id="page-form" class="stack page-form">
+          <input type="hidden" name="id">
+          <div class="row2">
+            <label class="field"><span>Path</span><input name="path" placeholder="/settings" autocomplete="off" spellcheck="false" required></label>
+            <label class="field"><span>Name</span><input name="name" placeholder="Settings" autocomplete="off"></label>
+          </div>
+          <div class="row3">
+            <label class="field"><span>Login</span><select name="login" class="login-select" data-default="Default login"></select></label>
+            <label class="field"><span>Width</span><input name="width" type="number" min="320" max="3840" value="1440"></label>
+            <label class="field"><span>Height</span><input name="height" type="number" min="320" max="3840" value="900"></label>
+          </div>
+          <label class="check"><input type="checkbox" name="fullPage" checked> Capture the full page height</label>
+          <div class="draft-actions">
+            <span class="grow"></span>
+            <button class="ghost sm" type="button" id="page-cancel" hidden>Cancel</button>
+            <button class="primary sm" type="submit" id="page-submit">Add page</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><h2>Logins</h2><span class="grow"></span><button class="ghost sm" id="btn-add-login">Add login</button></div>
+        <ul class="login-list" id="login-list"></ul>
+        <form id="login-form" class="stack" hidden>
+          <input type="hidden" name="id">
+          <label class="field"><span>Name</span><input name="name" placeholder="Admin on localhost" autocomplete="off" required></label>
+          <label class="field"><span>Sign-in page URL</span><input name="url" placeholder="http://localhost:4000/login" autocomplete="off" spellcheck="false" required></label>
+          <label class="field"><span>Project (optional)</span><input name="project" placeholder="my-app, or a full path" autocomplete="off" spellcheck="false"></label>
+          <p class="muted small">A login with a project is offered only in that repository. Without one, every repository can use it.</p>
+          <div class="row2">
+            <label class="field"><span>Username or email</span><input name="username" autocomplete="off" spellcheck="false" required></label>
+            <label class="field"><span>Password</span><input name="password" type="password" autocomplete="new-password"></label>
+          </div>
+          <details>
+            <summary>Selectors</summary>
+            <p class="muted small">Fill these in only when redline can't find the sign-in form by itself.</p>
+            <label class="field"><span>Username field</span><input name="usernameSelector" placeholder="#user_email" autocomplete="off" spellcheck="false"></label>
+            <label class="field"><span>Password field</span><input name="passwordSelector" placeholder="#user_password" autocomplete="off" spellcheck="false"></label>
+            <label class="field"><span>Sign-in button</span><input name="submitSelector" placeholder="button[type=submit]" autocomplete="off" spellcheck="false"></label>
+          </details>
+          <div class="draft-actions">
+            <button class="ghost sm danger" type="button" id="login-delete" hidden>Delete</button>
+            <span class="grow"></span>
+            <button class="ghost sm" type="button" id="login-cancel">Cancel</button>
+            <button class="primary sm" type="submit">Save login</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="panel" id="claude-box" hidden>
+        <div class="panel-head"><h2>Claude</h2><span class="claude-status" id="claude-status"></span><span class="grow"></span><button class="ghost sm" id="claude-stop" hidden>Stop</button></div>
+        <ol class="claude-log" id="claude-log"></ol>
+      </section>
+    </aside>
+
+    <main class="screens-main">
+      <div class="shots-toolbar">
+        <button class="primary" id="btn-capture">Capture pages</button>
+        <button id="btn-capture-ref" hidden>Capture reference</button>
+        <label class="inline-field">Showing <select id="sel-capture"></select></label>
+        <label class="inline-field">Compare with <select id="sel-compare"></select></label>
+        <fieldset class="seg" id="seg-mode" aria-label="Comparison view">
+          <label><input type="radio" name="mode" value="side" checked><span>Side by side</span></label>
+          <label><input type="radio" name="mode" value="slider"><span>Slider</span></label>
+          <label><input type="radio" name="mode" value="diff"><span>Difference</span></label>
+        </fieldset>
+        <span class="grow"></span>
+        <button class="ghost" id="btn-look" data-feature="claude">Look with Claude</button>
+        <button class="ghost danger" id="btn-delete-capture" title="Delete the capture you're looking at">Delete capture</button>
+      </div>
+      <div id="shots"><div class="empty">Loading…</div></div>
+    </main>
+  </div>
+  <div class="toast" id="toast" role="status" hidden></div>
+</body>
+</html>
