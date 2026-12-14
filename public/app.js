@@ -72,7 +72,7 @@
   }
 
   function rangeLabel(c) {
-    if (c.startLine == null) return c.file ? 'Whole file' : 'General';
+    if (c.startLine == null) return c.file ? 'Whole file' : c.shot ? 'Screenshot' : 'General';
     const r = c.startLine === c.endLine ? `Line ${c.startLine}` : `Lines ${c.startLine}–${c.endLine}`;
     return c.side === 'old' ? `${r} (old)` : r;
   }

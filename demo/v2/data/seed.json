@@ -1,0 +1,12 @@
+{
+  "users": [
+    { "email": "demo@redline.test", "password": "orbit-demo-1", "name": "Dana Demo" }
+  ],
+  "tasks": [
+    { "id": 1, "title": "Write the release notes", "status": "todo", "owner": "Dana", "priority": "high", "due": "2026-12-18" },
+    { "id": 2, "title": "Fix the login redirect", "status": "doing", "owner": "Sam", "priority": "urgent", "due": "2026-12-12" },
+    { "id": 3, "title": "Add CSV export", "status": "todo", "owner": "Ali", "priority": "low", "due": null },
+    { "id": 4, "title": "Move CI to the new runners", "status": "done", "owner": "Sam", "priority": "medium", "due": "2026-12-01" },
+    { "id": 5, "title": "Translate the settings page", "status": "doing", "owner": "Dana", "priority": "medium", "due": "2026-12-22" }
+  ]
+}

@@ -251,7 +251,7 @@ async function shotFields(opts) {
   try {
     capture = await screens.getCapture(root, m[1]);
     const rect = m[3] ? { x: Number(m[3]), y: Number(m[4]), w: Number(m[5]), h: Number(m[6]) } : null;
-    return screens.shotRef(root, capture, { page: m[2], rect });
+    return screens.shotRef(root, capture, { page: m[2], rect }, await screens.readConfig(root));
   } catch (err) {
     return fail(err.message);
   }
@@ -308,7 +308,7 @@ async function shotsCommand(opts) {
       console.log(`Reference URL: ${config.referenceUrl || '(not set)'}${config.referenceLogin ? ` · login ${config.referenceLogin}` : ''}`);
       console.log('\nPages:');
       if (!config.pages.length) console.log('  none yet');
-      for (const p of config.pages) console.log(`  ${p.id}  ${p.path}  "${p.name}"  ${p.width}×${p.height}${p.login ? `  login ${p.login}` : ''}`);
+      for (const p of config.pages) console.log(`  ${p.id}  ${p.path}  "${p.name}"  ${p.width}×${p.height}${p.login ? `  login ${p.login}` : ''}${p.sketch ? `  target sketch ${p.sketch.id}${p.sketch.title ? ` "${p.sketch.title}"` : ''} (read it with the imagination tool read_sketch)` : ''}`);
       if (config.suggestions.length) {
         console.log('\nSuggested pages (waiting for the reviewer):');
         for (const sg of config.suggestions) console.log(`  ${sg.path}  "${sg.name}"${sg.reason ? `  ${sg.reason}` : ''}`);

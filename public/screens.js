@@ -16,7 +16,10 @@
     stamp: null,
   };
 
+  const SKETCH = '__sketch';
   const captures = () => state.data?.captures || [];
+  const pageById = (id) => state.data?.config.pages.find((p) => p.id === id) || null;
+  const hasSketches = () => Boolean(state.data?.sketches) && state.data.config.pages.some((p) => p.sketch);
   const captureById = (id) => captures().find((c) => c.id === id) || null;
   const loginName = (id) => state.data?.logins.find((l) => l.id === id)?.name || id;
 
@@ -34,7 +37,8 @@
     state.data = await api('GET', '/api/screens');
     const ids = captures().map((c) => c.id);
     if (!ids.includes(state.capture)) state.capture = [...captures()].reverse().find((c) => c.source === 'local')?.id || ids[ids.length - 1] || null;
-    if (state.compare && !ids.includes(state.compare)) state.compare = null;
+    if (state.compare && state.compare !== SKETCH && !ids.includes(state.compare)) state.compare = null;
+    if (state.compare === SKETCH && !hasSketches()) state.compare = null;
     if (state.compare === null) state.compare = defaultCompare();
     render();
   }
@@ -45,7 +49,8 @@
     const reference = [...captures()].reverse().find((c) => c.source === 'reference');
     if (reference && reference.id !== current.id) return reference.id;
     const first = captures().find((c) => c.source === 'local');
-    return first && first.id !== current.id ? first.id : '';
+    if (first && first.id !== current.id) return first.id;
+    return hasSketches() ? SKETCH : '';
   }
 
   function render() {
@@ -74,6 +79,12 @@
     const pageLogin = $('#page-form').login;
     const keep = pageLogin.value;
     pageLogin.innerHTML = loginOptions(keep, 'Default login');
+    const sketchSel = $('#page-form').sketch;
+    const keepSketch = sketchSel.value;
+    $('#sketch-field').hidden = !state.data.sketches;
+    sketchSel.innerHTML = ['<option value="">None</option>', '<option value="__new">Draw a new sketch</option>',
+      ...(state.data.sketches || []).map((sk) => `<option value="${esc(sk.id)}">${esc(sk.title || sk.id)}</option>`)].join('');
+    sketchSel.value = keepSketch;
   }
 
   function renderPages() {
@@ -81,6 +92,7 @@
     $('#page-list').innerHTML = pages.length ? pages.map((p) => `<li data-page="${esc(p.id)}">
         <div class="pl-main"><b>${esc(p.name)}</b> <code>${esc(p.path)}</code></div>
         <div class="pl-meta">${p.width}×${p.height}${p.fullPage ? ' · full page' : ''}${p.login ? ` · ${esc(loginName(p.login))}` : ''}</div>
+        ${p.sketch ? `<div class="pl-meta">Target sketch: <a href="${esc(state.data.sketchInfo[p.sketch.id]?.url || '#')}" target="_blank" rel="noreferrer">${esc(p.sketch.title || p.sketch.id)}</a></div>` : ''}
         <div class="pl-actions"><button class="ghost sm" data-act="edit-page">Edit</button><button class="ghost sm danger" data-act="remove-page">Remove</button></div>
       </li>`).join('') : '<li class="muted small">No pages yet.</li>';
     $('#suggestions').innerHTML = suggestions.length ? `<h3 class="sub">Suggested by Claude</h3><ul class="page-list suggestions">${suggestions.map((s) => `<li data-suggestion="${esc(s.id)}">
@@ -112,9 +124,16 @@
     $('#btn-capture-ref').hidden = !state.data.config.referenceUrl;
     $('#btn-capture-ref').disabled = state.busy || Boolean(running);
     $('#sel-capture').innerHTML = list.length ? [...list].reverse().map((c) => `<option value="${esc(c.id)}"${c.id === state.capture ? ' selected' : ''}>${esc(captureLabel(c))}</option>`).join('') : '<option value="">No captures yet</option>';
-    $('#sel-compare').innerHTML = ['<option value="">Nothing</option>', ...[...list].reverse().filter((c) => c.id !== state.capture)
-      .map((c) => `<option value="${esc(c.id)}"${c.id === state.compare ? ' selected' : ''}>${esc(captureLabel(c))}</option>`)].join('');
+    $('#sel-compare').innerHTML = ['<option value="">Nothing</option>',
+      ...(hasSketches() ? [`<option value="${SKETCH}"${state.compare === SKETCH ? ' selected' : ''}>Target sketches</option>`] : []),
+      ...[...list].reverse().filter((c) => c.id !== state.capture)
+        .map((c) => `<option value="${esc(c.id)}"${c.id === state.compare ? ' selected' : ''}>${esc(captureLabel(c))}</option>`)].join('');
     $('#seg-mode').hidden = !state.compare;
+    $('#mode-diff').hidden = state.compare === SKETCH;
+    if (state.compare === SKETCH && state.mode === 'diff') {
+      state.mode = 'side';
+      $('#seg-mode').querySelector('input[value=side]').checked = true;
+    }
     $('#btn-delete-capture').hidden = !state.capture;
     $('#btn-look').disabled = !list.length;
   }
@@ -157,24 +176,32 @@
       $('#shots').innerHTML = emptyShots();
       return;
     }
-    const compare = captureById(state.compare);
+    const sketchMode = state.compare === SKETCH;
+    const compare = sketchMode ? null : captureById(state.compare);
     const cards = current.shots.map((shot) => {
-      const before = compare && compare.shots.find((s) => s.page === shot.page && s.file);
+      const sketch = sketchMode ? pageById(shot.page)?.sketch : null;
+      const info = sketch ? state.data.sketchInfo[sketch.id] : null;
+      const before = sketchMode
+        ? (info && info.thumbnail ? { isSketch: true, src: info.thumbnail, label: `Sketch: ${info.title || sketch.title || sketch.id}`, url: info.url } : null)
+        : compare && compare.shots.find((s) => s.page === shot.page && s.file);
+      const beforeLabel = before && before.isSketch ? `<a href="${esc(before.url)}" target="_blank" rel="noreferrer">${esc(before.label)}</a>` : compare ? esc(captureLabel(compare)) : '';
+      const beforeImg = before && before.isSketch ? `<img alt="" class="sketch-img" src="${esc(before.src)}">` : before ? `<img alt="" data-cap="${esc(compare.id)}" data-page="${esc(shot.page)}">` : '';
       const mine = shotComments(shot.page);
       const pinned = mine.filter((c) => c.shot.capture === current.id && c.shot.rect && c.status !== 'resolved');
       let body;
       if (shot.error) {
         body = `<div class="shot-error">${esc(shot.error)}</div>`;
       } else if (!before) {
-        body = `<div class="shot-frame" data-role="current">${frameHtml()}</div>${compare ? `<p class="muted small">${esc(compare.label)} has no screenshot of this page.</p>` : ''}`;
+        const missing = sketchMode ? (sketch ? 'imagination isn\'t running, so the target sketch can\'t be shown.' : 'This page has no target sketch. Pick one in the page\'s settings.') : compare ? `${esc(compare.label)} has no screenshot of this page.` : '';
+        body = `<div class="shot-frame" data-role="current">${frameHtml()}</div>${missing ? `<p class="muted small">${missing}</p>` : ''}`;
       } else if (state.mode === 'side') {
         body = `<div class="shot-pair">
-          <figure><figcaption>${esc(captureLabel(compare))}</figcaption><div class="shot-frame" data-role="before"><img alt="" data-cap="${esc(compare.id)}" data-page="${esc(shot.page)}"></div></figure>
+          <figure><figcaption>${beforeLabel}</figcaption><div class="shot-frame${before.isSketch ? ' is-sketch' : ''}" data-role="before">${beforeImg}</div></figure>
           <figure><figcaption>${esc(captureLabel(current))}</figcaption><div class="shot-frame" data-role="current">${frameHtml()}</div></figure>
         </div>`;
       } else {
         body = `<div class="shot-stack mode-${state.mode}">
-          <img alt="" class="under" data-cap="${esc(compare.id)}" data-page="${esc(shot.page)}">
+          ${beforeImg.replace('<img alt=""', '<img alt="" class="under"')}
           <div class="shot-frame over" data-role="current">${frameHtml()}</div>
           ${state.mode === 'slider' ? '<input type="range" class="slider" min="0" max="100" value="50" aria-label="Move the divider">' : ''}
         </div>`;
@@ -375,6 +402,7 @@
     form.width.value = p.width;
     form.height.value = p.height;
     form.fullPage.checked = p.fullPage !== false;
+    form.sketch.value = p.sketch?.id || '';
     $('#page-submit').textContent = 'Save page';
     $('#page-cancel').hidden = false;
     form.path.focus();
@@ -490,9 +518,14 @@
   $('#page-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const body = formData(e.target);
+    const sketchChoice = body.sketch;
+    delete body.sketch;
     try {
-      if (body.id) await api('PATCH', `/api/screens/pages/${body.id}`, body);
-      else await api('POST', '/api/screens/pages', body);
+      const page = body.id ? await api('PATCH', `/api/screens/pages/${body.id}`, body) : await api('POST', '/api/screens/pages', body);
+      if (sketchChoice !== undefined && sketchChoice !== (page.sketch?.id || '')) {
+        const res = await api('POST', `/api/screens/pages/${page.id}/sketch`, sketchChoice === '__new' ? { new: true } : { id: sketchChoice || null });
+        if (sketchChoice === '__new' && res.url) window.open(res.url, '_blank', 'noopener');
+      }
       resetPageForm();
       await load();
     } catch (err) {

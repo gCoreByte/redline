@@ -960,3 +960,6 @@ details[open] { display: grid; gap: 6px; }
 .stack[hidden], .panel[hidden] { display: none; }
 .shot-frame, .shot-stack { user-select: none; -webkit-user-select: none; }
 .shot-frame img, .shot-stack img { -webkit-user-drag: none; pointer-events: none; }
+.shot-frame.is-sketch { background: #fff; }
+.shot-frame img.sketch-img, .shot-stack img.sketch-img { background: #fff; }
+.shot-pair figcaption a { color: var(--agent); }

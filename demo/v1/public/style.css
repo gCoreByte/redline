@@ -1,0 +1,22 @@
+* { box-sizing: border-box; }
+body { margin: 0; font: 15px/1.5 -apple-system, "Segoe UI", sans-serif; color: #1f2430; background: #f4f5f8; }
+a { color: #3456d1; }
+.top { display: flex; align-items: center; gap: 24px; padding: 12px 32px; background: #1f2430; color: #fff; }
+.top a { color: #fff; text-decoration: none; }
+.logo { font-weight: 700; font-size: 18px; }
+.top nav { display: flex; gap: 16px; flex: 1; }
+main { max-width: 1040px; margin: 0 auto; padding: 24px 32px; }
+h1 { font-size: 26px; margin: 0 0 16px; }
+.board { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.column { background: #e8eaf0; border-radius: 8px; padding: 12px; min-height: 360px; }
+.column h2 { font-size: 14px; text-transform: uppercase; letter-spacing: 0.04em; color: #59607a; margin: 0 0 10px; }
+.count { color: #8a90a6; font-weight: 400; }
+.card { display: grid; gap: 4px; background: #fff; border-radius: 6px; padding: 10px 12px; margin-bottom: 8px; text-decoration: none; color: inherit; box-shadow: 0 1px 2px rgb(0 0 0 / 0.08); }
+.card .owner { color: #6b7185; font-size: 13px; }
+.panel { display: grid; gap: 12px; max-width: 480px; background: #fff; padding: 20px; border-radius: 8px; }
+.panel label { display: grid; gap: 4px; }
+.panel input:not([type=checkbox]) { padding: 8px; border: 1px solid #cfd3de; border-radius: 6px; font: inherit; }
+.panel button { justify-self: start; padding: 8px 16px; border: 0; border-radius: 6px; background: #3456d1; color: #fff; font: inherit; }
+.facts { display: grid; grid-template-columns: 120px 1fr; gap: 6px; }
+.facts dt { color: #6b7185; }
+.error { color: #b42318; margin: 0; }

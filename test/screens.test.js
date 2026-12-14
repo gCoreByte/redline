@@ -107,6 +107,16 @@ test('pages, suggestions and screenshot comments', async () => {
   assert.match(cli(dir, ['list', '--ids']), /screenshot settings/);
   assert.throws(() => cli(dir, ['comment', '--shot', 'c1-abcd/missing', 'x']), /doesn't exist/);
 
+  await screens.updatePage(dir, 'settings', { sketch: { id: 'sk-123', title: 'Settings target' } });
+  assert.deepEqual((await screens.readConfig(dir)).pages[0].sketch, { id: 'sk-123', title: 'Settings target' });
+  await assert.rejects(screens.updatePage(dir, 'settings', { sketch: '../bad' }), /Invalid sketch id/);
+  cli(dir, ['comment', '--shot', 'c1-abcd/settings', 'Match the sketch']);
+  const withSketch = cli(dir, ['list']);
+  assert.match(withSketch, /sketch "Settings target" \(id `sk-123`\)/);
+  assert.match(cli(dir, ['shots']), /target sketch sk-123 "Settings target"/);
+  await screens.updatePage(dir, 'settings', { sketch: null });
+  assert.equal((await screens.readConfig(dir)).pages[0].sketch, null);
+
   const data = await store.load(dir);
   const info = await gitLib.repoInfo(dir);
   await assert.rejects(store.withLock(dir, async () => screens.shotRef(dir, await screens.getCapture(dir, 'nope'), { page: 'settings' })), /No capture/);
