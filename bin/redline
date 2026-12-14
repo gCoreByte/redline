@@ -31,11 +31,21 @@ The hub
       Let launchd keep the hub running, including after you log in (macOS).
 
 Comments (for you and Claude Code)
-  redline list [--json [--all]]   Print the open review comments as Markdown.
+  redline list [--ids | --json [--all]]
+      Print the open review comments as Markdown. --ids prints one line per comment instead.
   redline resolve <id>...         Mark comments as resolved.
   redline reopen <id>...          Mark comments as open again.
-  redline reply <id> <text>       Add a reply to a comment (author: claude, or --as <name>).
+  redline reply <id> <text> [--resolve]
+      Add a reply to a comment (author: claude, or --as <name>). --resolve also resolves it.
   redline path                    Print where this repository's REVIEW.md is stored.
+
+Reviewing as Claude Code
+  redline diff [file...]          Print the diff under review (what the redline page shows).
+  redline comment <file>[:<line>[-<end>]] [--old] [--kind issue|suggestion|question|nit] <text>
+  redline comment --general [--kind ...] <text>
+      Flag something for the reviewer. Without a line, the comment covers the whole file.
+      --old points at removed lines, numbered as in the base version. Reads the text from
+      stdin when you leave it out. The author is claude (set another with --as <name>).
 
 The comment commands accept -C <repo-path> to work on another repository.
 redline never writes into your repositories: everything lives in ${HOME}.
@@ -66,12 +76,17 @@ function parseArgs(argv) {
     else if (a === '--roots') opts.roots = argv[++i];
     else if (a === '--all') opts.all = true;
     else if (a === '--json') opts.json = true;
+    else if (a === '--ids') opts.ids = true;
+    else if (a === '--resolve') opts.resolve = true;
     else if (a === '--as') opts.as = argv[++i];
     else if (a === '--base') opts.compare = { mode: 'branch', ref: argv[++i] };
     else if (a === '--commit') opts.compare = { mode: 'commit', ref: argv[++i] };
     else if (a === '--standalone') opts.standalone = true;
     else if (a === '--dry-run') opts.dryRun = true;
     else if (a === '--name') opts.name = argv[++i];
+    else if (a === '--old') opts.old = true;
+    else if (a === '--general') opts.general = true;
+    else if (a === '--kind') opts.kind = argv[++i];
     else if (a === '-C') opts.cwd = path.resolve(argv[++i]);
     else if (a === '-h' || a === '--help') opts.help = true;
     else opts._.push(a);
@@ -158,10 +173,19 @@ async function serveHub(opts) {
 
 async function withData(opts, fn) {
   const root = await resolveRoot(opts.cwd);
+  return store.withLock(root, async () => {
+    const data = await store.load(root);
+    const info = await gitLib.repoInfo(root, data.compare).catch(() => gitLib.repoInfo(root));
+    const changed = await fn(data, info, root);
+    if (changed) await store.save(root, data, info);
+    return root;
+  });
+}
+
+async function verify(root, ids, check, what) {
   const data = await store.load(root);
-  const info = await gitLib.repoInfo(root, data.compare).catch(() => gitLib.repoInfo(root));
-  const changed = await fn(data, info, root);
-  if (changed) await store.save(root, data, info);
+  const missed = ids.filter((id) => !check(store.findComment(data, id)));
+  if (missed.length) fail(`${what} didn't stick for ${missed.join(', ')}: another writer saved over it. Run the command again.`);
 }
 
 function requireIds(ids) {
@@ -171,16 +195,58 @@ function requireIds(ids) {
 async function setStatus(opts, status) {
   const ids = opts._.slice(1);
   requireIds(ids);
-  await withData(opts, (data) => {
-    for (const id of ids) {
-      const c = store.findComment(data, id);
-      if (!c) fail(`no comment with id ${id}`);
-      c.status = status;
-      c.updatedAt = new Date().toISOString();
-    }
-    console.log(`${status === 'resolved' ? 'Resolved' : 'Reopened'}: ${ids.join(', ')}`);
+  const root = await withData(opts, async (data, info) => {
+    const comments = ids.map((id) => store.findComment(data, id) || fail(`no comment with id ${id}`));
+    await store.reconcile(info, data);
+    for (const c of comments) await store.setStatus(info, c, status, opts.as);
     return true;
   });
+  await verify(root, ids, (c) => c && c.status === status, status === 'resolved' ? 'Resolving' : 'Reopening');
+  console.log(`${status === 'resolved' ? 'Resolved' : 'Reopened'}: ${ids.join(', ')}`);
+}
+
+function parseLocation(spec) {
+  const m = /^(.+?):(\d+)(?:-(\d+))?$/.exec(spec);
+  if (!m) return { file: spec, startLine: null, endLine: null };
+  const startLine = Number(m[2]);
+  return { file: m[1], startLine, endLine: m[3] ? Number(m[3]) : startLine };
+}
+
+async function readStdin() {
+  if (process.stdin.isTTY) return '';
+  const chunks = [];
+  for await (const chunk of process.stdin) chunks.push(chunk);
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+async function addComment(opts) {
+  const args = opts._.slice(1);
+  const location = opts.general ? { file: null, startLine: null, endLine: null } : parseLocation(args.shift() || '');
+  if (!opts.general && !location.file) fail('usage: redline comment <file>[:<line>[-<end>]] <text>, or redline comment --general <text>');
+  const text = args.join(' ').trim() || (await readStdin()).trim();
+  if (!text) fail('give the comment text as an argument or on stdin');
+  if (opts.kind && !store.KINDS.includes(opts.kind)) fail(`--kind must be one of: ${store.KINDS.join(', ')}`);
+  return withData(opts, async (data, info) => {
+    try {
+      const c = await store.addComment(data, info, { ...location, side: opts.old ? 'old' : 'new', body: text, author: opts.as, kind: opts.kind, strict: true });
+      console.log(`Added comment ${c.id}`);
+    } catch (err) {
+      fail(err.message);
+    }
+    return true;
+  });
+}
+
+async function printDiff(opts) {
+  const root = await resolveRoot(opts.cwd);
+  const data = await store.load(root);
+  const info = await gitLib.repoInfo(root, data.compare).catch(() => gitLib.repoInfo(root));
+  const { files, text } = await gitLib.unifiedDiff(root, info, opts.context, opts._.slice(1));
+  console.log(`# ${info.name} · ${info.label} · ${files.length} file${files.length === 1 ? '' : 's'}`);
+  console.log(info.target
+    ? `# Line numbers on + lines refer to the file as of commit ${info.targetShort}.`
+    : '# Line numbers on + lines refer to the working-tree file. Untracked files show as new.');
+  process.stdout.write(text);
 }
 
 async function main() {
@@ -193,7 +259,9 @@ async function main() {
       return withData(opts, async (data, info) => {
         const changed = await store.reconcile(info, data);
         const shown = opts.all ? data : { ...data, comments: data.comments.filter((c) => c.status !== 'resolved') };
-        console.log(opts.json ? JSON.stringify(shown.comments, null, 2) : store.renderMarkdown(data, info));
+        if (opts.json) console.log(JSON.stringify(shown.comments, null, 2));
+        else if (opts.ids) console.log(store.renderSummary(data));
+        else console.log(store.renderMarkdown(data, info));
         return changed;
       });
     case 'resolve':
@@ -204,15 +272,22 @@ async function main() {
       const [, id, ...words] = opts._;
       const text = words.join(' ').trim();
       if (!id || !text) fail('usage: redline reply <id> <text>');
-      return withData(opts, (data) => {
+      const at = new Date().toISOString();
+      const root = await withData(opts, async (data, info) => {
         const c = store.findComment(data, id);
         if (!c) fail(`no comment with id ${id}`);
         c.replies = c.replies || [];
-        c.replies.push({ author: opts.as, body: text, at: new Date().toISOString() });
-        c.updatedAt = new Date().toISOString();
-        console.log(`Replied to ${id}`);
+        c.replies.push({ author: opts.as, body: text, at });
+        c.updatedAt = at;
+        if (opts.resolve) {
+          await store.reconcile(info, data);
+          await store.setStatus(info, c, 'resolved', opts.as);
+        }
         return true;
       });
+      await verify(root, [id], (c) => c && (c.replies || []).some((r) => r.at === at && r.body === text) && (!opts.resolve || c.status === 'resolved'), 'Replying');
+      console.log(opts.resolve ? `Replied to and resolved ${id}` : `Replied to ${id}`);
+      return;
     }
     case 'hub':
       return serveHub(opts);
@@ -231,6 +306,10 @@ async function main() {
       for (const p of paths) roots.push(await targetRoot(opts, p));
       return background.together(opts, roots);
     }
+    case 'comment':
+      return addComment(opts);
+    case 'diff':
+      return printDiff(opts);
     case 'path':
       return console.log(store.storePaths(await resolveRoot(opts.cwd)).review);
     case 'help':

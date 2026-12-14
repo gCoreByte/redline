@@ -29,7 +29,11 @@
       <button class="ghost icon-btn" id="btn-menu" aria-haspopup="true" aria-expanded="false" title="More actions">⋯</button>
       <div class="menu" id="menu" hidden>
         <button data-menu="general">General comment</button>
+        <button data-menu="pin">Add an unchanged file</button>
+        <button data-menu="sketch" data-feature="sketches">Attach a sketch</button>
+        <button data-menu="claude-review" data-feature="claude">Review with Claude</button>
         <button data-menu="copy">Copy prompt for Claude</button>
+        <button data-menu="copy-review">Copy review prompt for Claude</button>
         <button data-menu="round">Start a new review round</button>
         <hr>
         <button data-menu="clear">Clear resolved comments</button>
@@ -58,6 +62,35 @@
       </div>
     </nav>
     <main id="main"><div class="empty">Loading changes…</div></main>
+  </div>
+
+  <div class="popover" id="pin-pop" hidden>
+    <h3>Add an unchanged file</h3>
+    <p class="muted pop-help">Add a file you haven't changed to flag code the change might affect. Click a line number in it to comment.</p>
+    <select id="pin-repo" class="pop-field" aria-label="Repository" hidden></select>
+    <input id="pin-path" class="pop-field" list="pin-files" placeholder="Start typing a file path" autocomplete="off" spellcheck="false" aria-label="File path">
+    <datalist id="pin-files"></datalist>
+    <div class="pop-actions">
+      <button class="ghost" id="pin-cancel">Cancel</button>
+      <button class="primary" id="pin-apply">Add file</button>
+    </div>
+  </div>
+
+  <div class="popover" id="sketch-pop" hidden>
+    <h3>Attach a sketch</h3>
+    <p class="muted pop-help">Attach a sketch from imagination to show what the result should look like. Claude reads attached sketches when you send the review to it.</p>
+    <label class="opt">
+      <input type="radio" name="sketch-src" value="new" checked>
+      <span><b>Draw a new sketch</b><input id="sketch-title" class="pop-field" placeholder="Sketch title" autocomplete="off" spellcheck="false"></span>
+    </label>
+    <label class="opt">
+      <input type="radio" name="sketch-src" value="existing">
+      <span><b>Use an existing sketch</b><select id="sketch-existing" class="pop-field"></select></span>
+    </label>
+    <div class="pop-actions">
+      <button class="ghost" id="sketch-cancel">Cancel</button>
+      <button class="primary" id="sketch-apply">Attach</button>
+    </div>
   </div>
 
   <div class="popover" id="compare-pop" hidden>
@@ -90,7 +123,16 @@
     </header>
     <div class="drawer-body">
       <div id="claude-form">
-        <p class="muted">Claude reads the open comments, edits the files in this repository, and resolves or replies to each comment. It can't run other commands. To allow more, add them to <code>claude.allowedTools</code> in <code>~/.config/redline/config.json</code>.</p>
+        <fieldset class="seg" id="claude-task" aria-label="Task">
+          <label><input type="radio" name="claude-task" value="review" checked><span>Fix my comments</span></label>
+          <label><input type="radio" name="claude-task" value="audit"><span>Review the changes</span></label>
+          <label data-feature="sketches"><input type="radio" name="claude-task" value="sketch"><span>Build the sketches</span></label>
+        </fieldset>
+        <fieldset class="seg" id="claude-mode" aria-label="Permissions">
+          <label><input type="radio" name="claude-mode" value="acceptEdits"><span>Ask me</span></label>
+          <label><input type="radio" name="claude-mode" value="auto"><span>Auto mode</span></label>
+        </fieldset>
+        <p class="muted" id="claude-mode-help"></p>
         <textarea id="claude-instructions" rows="3" placeholder="Extra instructions (optional), e.g. Run the specs for anything you touch."></textarea>
         <div class="draft-actions">
           <span class="hint" id="claude-hint"></span>

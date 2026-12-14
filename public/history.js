@@ -1,7 +1,7 @@
 'use strict';
 
 (() => {
-  const { FEATURES, api, esc, renderText, renderMarkdown, ago, toast, claudeLogHtml } = window.Redline;
+  const { FEATURES, api, esc, renderText, renderMarkdown, ago, toast, claudeLogHtml, isAgent, authorTags } = window.Redline;
   const $ = (sel) => document.querySelector(sel);
   const state = { entries: [], patterns: null, claude: null, filter: '', repo: '' };
   let timer = null;
@@ -38,8 +38,8 @@
     $('#h-list').innerHTML = entries.map((e) => `<section class="panel h-entry">
       <h3>${esc(e.repo)} <span class="dim">· ${esc(e.branch)}</span></h3>
       <div class="meta">${esc(e.label || '')} · ${new Date(e.archivedAt).toLocaleString()} (${ago(e.archivedAt)}) · ${e.comments.length} comment${e.comments.length === 1 ? '' : 's'}${e.reason === 'cleared-resolved' ? ' · resolved comments cleared mid-review' : ''}</div>
-      ${e.comments.map((c) => highlight(`<div class="comment${c.status === 'resolved' ? ' is-resolved-plain' : ''}">
-        <div class="c-head"><span class="c-id">#${esc(c.id)}</span> <span class="c-where">${where(c)}</span>
+      ${e.comments.map((c) => highlight(`<div class="comment${c.status === 'resolved' ? ' is-resolved-plain' : ''}${isAgent(c) ? ' from-agent' : ''}">
+        <div class="c-head"><span class="c-id">#${esc(c.id)}</span> ${authorTags(c)} <span class="c-where">${where(c)}</span>
           ${c.status === 'resolved' ? '<span class="tag ok">Resolved</span>' : '<span class="tag">Open when archived</span>'}</div>
         ${c.snippet?.length ? `<pre class="snippet">${esc(c.snippet.join('\n'))}</pre>` : ''}
         <div class="c-body">${renderText(c.body, c)}</div>

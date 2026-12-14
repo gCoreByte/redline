@@ -1,14 +1,16 @@
 'use strict';
 
 (() => {
-  const { FEATURES, api, esc, renderText, ago, fragment, toast, claudeLogHtml } = window.Redline;
+  const { FEATURES, api, esc, renderText, ago, fragment, toast, claudeLogHtml, isAgent, authorTags } = window.Redline;
   const SET = FEATURES.has('set');
+  const SKETCHES = FEATURES.has('sketches') && !SET;
   const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
   const LARGE_FILE_LINES = 1500;
   const EXPAND_STEP = 20;
   const POLL_MS = 3000;
   const CLAUDE_POLL_MS = 1500;
   const CLAUDE_PROMPT = 'Run `redline list` in this repository and address every open review comment it prints. After handling a comment, run `redline resolve <id>`. If you disagree or need more information, run `redline reply <id> "<your note>"` instead and leave the comment open.';
+  const REVIEW_PROMPT = 'Review the changes in this repository and flag problems for me as redline comments. Don\'t edit any files. Run `redline diff` to see the changes under review and `redline list --json --all` to see the comments already left. For each problem, run `redline comment <file>:<line> --kind issue|suggestion|question|nit \'<text>\'` (add `--old` for removed lines, leave out the line for a whole-file comment, or use `--general`). Run `redline --help` for details.';
   const STATUS = {
     M: ['M', 'mod', 'Modified'],
     A: ['A', 'add', 'Added'],
@@ -18,6 +20,7 @@
     T: ['T', 'mod', 'Type changed'],
     U: ['U', 'del', 'Unmerged'],
     '?': ['N', 'new', 'Untracked (new file)'],
+    '=': ['·', 'same', 'Unchanged file, added to the review'],
   };
 
   const $ = (sel, root = document) => root.querySelector(sel);
@@ -36,6 +39,8 @@
     expanded: new Set(),
     reveal: new Map(),
     draft: null,
+    sketches: [],
+    sketchInfo: {},
     fp: null,
     filter: '',
   };
@@ -50,6 +55,7 @@
   const isCollapsed = (f) => state.collapsed.has(fkey(f)) || (isViewed(f) && !state.expanded.has(fkey(f)));
   const lineCount = (f) => f.hunks.reduce((n, h) => n + h.lines.length, 0);
   const openComments = () => state.comments.filter((c) => c.status !== 'resolved');
+  const changedFiles = () => state.files.filter((f) => !f.unchanged);
   const fileIndexOf = (c) => state.files.findIndex((f) => sameFile(c, f));
   const commentByKey = (key) => state.comments.find((c) => ckey(c) === key);
   const openCountFor = (f) => state.comments.filter((c) => sameFile(c, f) && c.status !== 'resolved').length;
@@ -87,7 +93,8 @@
   }
 
   function renderHeader() {
-    const { repo, files } = state;
+    const { repo } = state;
+    const files = changedFiles();
     $('#repo').innerHTML = SET
       ? `<strong>${esc(repo.name)}</strong> <span class="dim">· ${state.repos.length} repositories reviewed together</span>`
       : `<strong>${esc(repo.name)}</strong> <span class="dim">on</span> <code>${esc(repo.branch)}</code>`;
@@ -142,13 +149,14 @@
       const r = state.rounds.find((x) => x.n === state.since);
       html += `<div class="since-note">Showing only what changed since round ${state.since}${r ? ` (${esc(new Date(r.createdAt).toLocaleString())})` : ''}. Removed lines show the round's version. <button class="ghost sm" data-act="view-all">Show all changes</button></div>`;
     }
+    if (SKETCHES && state.sketches.length) html += sketchPanelHtml();
     if (general.length || state.draft?.kind === 'general') {
       html += '<section class="panel"><h2>General comments</h2><div id="general-threads"></div></section>';
     }
     if (orphans.length) {
       html += `<section class="panel"><h2>Comments on files not in this ${state.since ? 'view' : 'diff'}</h2><div id="orphan-threads"></div></section>`;
     }
-    if (!state.files.length) {
+    if (!changedFiles().length) {
       html += state.since
         ? '<div class="empty"><strong>Nothing changed since this round.</strong></div>'
         : '<div class="empty"><strong>No changes to review.</strong><br>Edit or add files in this repository, then click Reload diff in the ⋯ menu.</div>';
@@ -158,11 +166,44 @@
         const r = state.repos.find((x) => x.id === f.repoId);
         html += `<h2 class="repo-group"><a href="/r/${r.id}/" title="Open this repository on its own">${esc(r.name)}</a> <span class="dim">on</span> <code>${esc(r.branch)}</code> <span class="dim">· ${esc(r.label)}</span></h2>`;
       }
+      if (f.unchanged && (i === 0 || !state.files[i - 1].unchanged || state.files[i - 1].repoId !== f.repoId)) {
+        html += '<h3 class="unchanged-group">Unchanged files</h3>';
+      }
       html += renderFile(f, i);
     });
     $('#main').innerHTML = html;
     placeThreads();
     mountDraft();
+  }
+
+  function sketchCardHtml(ref, { detach = false, unlink = false } = {}) {
+    const info = state.sketchInfo[ref.id] || { id: ref.id, title: ref.title, missing: true, reason: 'offline' };
+    const title = info.title || ref.title || 'Sketch';
+    let meta;
+    if (info.missing) meta = info.reason === 'deleted' ? 'This sketch was deleted in imagination.' : 'Start imagination to see this sketch.';
+    else {
+      meta = [info.head ? `v${info.head}` : 'not saved yet', info.dirty && info.head ? 'unsaved changes' : null,
+        info.openComments ? `${info.openComments} open comment${info.openComments === 1 ? '' : 's'}` : null].filter(Boolean).join(' · ');
+    }
+    const thumb = info.thumbnail ? `<img src="${esc(info.thumbnail)}" alt="">` : '<span class="sk-empty">✎</span>';
+    return `<div class="sketch-card${info.missing ? ' is-missing' : ''}" data-sketch="${esc(ref.id)}">
+      <a class="sk-thumb" href="${esc(info.url || '#')}" target="_blank" rel="noopener" title="Open in imagination">${thumb}</a>
+      <div class="sk-body">
+        <a class="sk-title" href="${esc(info.url || '#')}" target="_blank" rel="noopener">${esc(title)}</a>
+        <span class="sk-meta">${esc(meta)}</span>
+        <span class="sk-actions">
+          <a class="ghost-link" href="${esc(info.url || '#')}" target="_blank" rel="noopener">Open sketch</a>
+          ${detach ? '<button class="ghost sm" data-act="detach-sketch">Remove from review</button>' : ''}
+          ${unlink ? '<button class="ghost sm" data-act="unlink-sketch">Remove sketch</button>' : ''}
+        </span>
+      </div>
+    </div>`;
+  }
+
+  function sketchPanelHtml() {
+    return `<section class="panel sketches"><h2>Sketches</h2>
+      <p class="muted">Claude reads these sketches when you send the review to it. Click Build the sketches in the Claude panel to have Claude build them.</p>
+      <div class="sketch-grid">${state.sketches.map((sk) => sketchCardHtml(sk, { detach: true })).join('')}</div></section>`;
   }
 
   function renderFile(f, i) {
@@ -177,12 +218,14 @@
         <span class="badge s-${cls}" title="${esc(title)}">${letter}</span>
         <span class="path" data-act="toggle">${pathHtml(f.path)}${f.oldPath ? ` <span class="from">from ${esc(f.oldPath)}</span>` : ''}</span>
         <span class="delta">${f.additions ? `<span class="plus">+${f.additions}</span>` : ''}${f.deletions ? `<span class="minus">−${f.deletions}</span>` : ''}</span>
+        ${f.unchanged ? '<span class="tag">Unchanged</span>' : ''}
         ${count && collapsed ? `<span class="ccount" title="Open comments">${count}</span>` : ''}
         <span class="grow"></span>
+        ${f.pinned ? `<button class="ghost sm" data-act="unpin" title="Remove this file from the review. Its comments stay.">Remove</button>` : ''}
         <button class="ghost sm" data-act="file-comment">Comment on file</button>
         <label class="viewed"><input type="checkbox" data-viewed ${viewed ? 'checked' : ''}> Viewed</label>
       </header>
-      ${collapsed ? (big && !viewed ? `<div class="note">Large diff (${lineCount(f)} lines) is collapsed. Click the file name to show it.</div>` : '') : `<div class="file-body">
+      ${collapsed ? (big && !viewed ? `<div class="note">Large ${f.unchanged ? 'file' : 'diff'} (${lineCount(f)} lines) is collapsed. Click the file name to show it.</div>` : '') : `<div class="file-body">
         <div class="file-threads"></div>
         ${f.note ? `<div class="note">${esc(f.note)}</div>` : ''}
         ${f.hunks.length ? renderTable(f) : ''}
@@ -265,29 +308,38 @@
     return rows.join('');
   }
 
-  function commentHtml(c, { showFile = false, outside = false } = {}) {
+  function snippetHtml(c) {
+    const rows = c.snippet.map((line, i) => `<span class="sn-num">${c.startLine + i}</span><span class="sn-line">${esc(line) || ' '}</span>`);
+    return `<div class="snippet sn-grid${c.outdated ? '' : ' is-current'}">${rows.join('')}</div>`;
+  }
+
+  function commentHtml(c, { showFile = false, outside = false, unchanged = false } = {}) {
     const resolved = c.status === 'resolved';
     const replies = (c.replies || []).map((r) => `<div class="reply${r.author === 'reviewer' ? '' : ' from-agent'}">
         <div class="r-head"><strong>${esc(r.author)}</strong> <span class="c-time" title="${esc(r.at)}">${ago(r.at)}</span></div>
         <div class="c-body">${renderText(r.body)}</div>
       </div>`).join('');
-    return `<div class="comment${resolved ? ' is-resolved' : ''}${c.outdated ? ' is-outdated' : ''}" data-id="${esc(ckey(c))}">
+    return `<div class="comment${resolved ? ' is-resolved' : ''}${c.outdated ? ' is-outdated' : ''}${isAgent(c) ? ' from-agent' : ''}" data-id="${esc(ckey(c))}">
       <div class="c-head">
         <span class="c-id" title="Comment id">#${esc(c.id)}</span>
+        ${authorTags(c)}
         ${SET && c.repoId && (showFile || !c.file) ? `<span class="tag">${esc(repoName(c.repoId))}</span>` : ''}
         <span class="c-where">${showFile ? `${esc(c.file)} · ` : ''}${rangeLabel(c)}</span>
         ${c.outdated ? '<span class="tag warn" title="The commented lines changed after this comment was written">Outdated</span>' : ''}
         ${outside ? '<span class="tag">Outside the visible diff</span>' : ''}
+        ${unchanged ? `<span class="tag" title="This file has no changes${state.since ? ' since this round' : ''}, so it has no diff to show the comment in">${state.since ? 'Not in this view' : 'Unchanged file'}</span>` : ''}
         ${resolved ? '<span class="tag ok">Resolved</span>' : ''}
         <span class="c-time" title="${esc(c.createdAt)}">${ago(c.createdAt)}</span>
         <span class="grow"></span>
         <button class="ghost sm" data-act="reply">Reply</button>
+        ${SKETCHES && !c.sketch && !resolved ? '<button class="ghost sm" data-act="sketch" title="Draw what you mean in imagination">Sketch</button>' : ''}
         <button class="ghost sm" data-act="edit">Edit</button>
         <button class="ghost sm" data-act="${resolved ? 'reopen' : 'resolve'}">${resolved ? 'Reopen' : 'Resolve'}</button>
         <button class="ghost sm danger" data-act="delete">Delete</button>
       </div>
-      ${(c.outdated || outside) && c.snippet?.length ? `<pre class="snippet">${esc(c.snippet.join('\n'))}</pre>` : ''}
+      ${(c.outdated || outside || unchanged) && c.snippet?.length && c.startLine != null ? snippetHtml(c) : ''}
       <div class="c-body">${renderText(c.body, c)}</div>
+      ${SKETCHES && c.sketch ? sketchCardHtml(c.sketch, { unlink: !resolved }) : ''}
       ${replies}
       <div class="c-draft-slot"></div>
     </div>`;
@@ -316,7 +368,7 @@
       }
       const i = fileIndexOf(c);
       if (i === -1) {
-        $('#orphan-threads')?.append(fragment(commentHtml(c, { showFile: true })));
+        $('#orphan-threads')?.append(fragment(commentHtml(c, { showFile: true, unchanged: true })));
         continue;
       }
       const section = document.getElementById(`file-${i}`);
@@ -738,7 +790,139 @@
     }
   }
 
+  // ---------- unchanged files ----------
+
+  async function loadPinFiles() {
+    const repoId = SET ? $('#pin-repo').value : null;
+    try {
+      const { files } = await repoApi(repoId, 'GET', '/api/files');
+      $('#pin-files').innerHTML = files.map((p) => `<option value="${esc(p)}"></option>`).join('');
+    } catch (err) {
+      toast(err.message);
+    }
+  }
+
+  async function openPinPicker() {
+    const pop = $('#pin-pop');
+    $('#pin-repo').hidden = !SET;
+    if (SET) $('#pin-repo').innerHTML = state.repos.map((r) => `<option value="${esc(r.id)}">${esc(r.name)}</option>`).join('');
+    $('#pin-path').value = '';
+    pop.hidden = false;
+    $('#pin-path').focus();
+    await loadPinFiles();
+  }
+
+  async function applyPin() {
+    const file = $('#pin-path').value.trim();
+    if (!file) return toast('Type the path of a file in the repository.');
+    const repoId = SET ? $('#pin-repo').value : null;
+    try {
+      await repoApi(repoId, 'POST', '/api/pinned', { path: file, pinned: true });
+      $('#pin-pop').hidden = true;
+      await load();
+      const i = state.files.findIndex((f) => f.path === file && (f.repoId || null) === repoId);
+      if (i !== -1) document.getElementById(`file-${i}`)?.scrollIntoView({ block: 'start' });
+      else toast(`${file} has changes, so it's already in the diff.`);
+    } catch (err) {
+      toast(err.message);
+    }
+    return undefined;
+  }
+
+  async function unpin(fileIdx) {
+    const f = state.files[fileIdx];
+    try {
+      await repoApi(f.repoId, 'POST', '/api/pinned', { path: f.path, pinned: false });
+      await load();
+    } catch (err) {
+      toast(err.message);
+    }
+  }
+
   // ---------- menu actions ----------
+
+  function openTab() {
+    const tab = window.open('', '_blank');
+    if (tab) tab.document.title = 'Opening sketch…';
+    return tab;
+  }
+
+  function showIn(tab, url) {
+    if (tab) tab.location.href = url;
+    else toast('Your browser blocked the new tab. Open the sketch from its card.', 5000);
+  }
+
+  async function sketchForComment(key) {
+    const c = commentByKey(key);
+    if (!c) return;
+    const tab = openTab();
+    try {
+      const { url } = await repoApi(c.repoId, 'POST', `/api/comments/${c.id}/sketch`, {});
+      showIn(tab, url);
+      await load();
+    } catch (err) {
+      if (tab) tab.close();
+      toast(err.message, 5000);
+    }
+  }
+
+  async function unlinkSketch(key) {
+    const c = commentByKey(key);
+    if (!c) return;
+    try {
+      replaceComment(c, await repoApi(c.repoId, 'DELETE', `/api/comments/${c.id}/sketch`));
+      render();
+      toast('Removed the sketch from this comment. It is still in imagination.');
+    } catch (err) {
+      toast(err.message);
+    }
+  }
+
+  async function detachSketch(id) {
+    try {
+      state.sketches = (await api('DELETE', `/api/sketches/${id}`)).sketches;
+      render();
+      toast('Removed the sketch from this review. It is still in imagination.');
+    } catch (err) {
+      toast(err.message);
+    }
+  }
+
+  async function openSketchPicker() {
+    const pop = $('#sketch-pop');
+    $('#sketch-title').value = '';
+    $('#sketch-existing').innerHTML = '<option value="">Loading sketches…</option>';
+    pop.hidden = false;
+    $('#sketch-title').focus();
+    try {
+      const { sketches } = await api('GET', '/api/sketches');
+      const attached = new Set(state.sketches.map((sk) => sk.id));
+      const options = sketches.filter((sk) => !attached.has(sk.id));
+      $('#sketch-existing').innerHTML = options.length
+        ? options.map((sk) => `<option value="${esc(sk.id)}">${esc(sk.title)} · ${sk.head ? `v${sk.head}` : 'not saved yet'}</option>`).join('')
+        : '<option value="">No other sketches yet</option>';
+    } catch (err) {
+      $('#sketch-existing').innerHTML = `<option value="">${esc(err.message)}</option>`;
+    }
+  }
+
+  async function applySketch() {
+    const existing = document.querySelector('input[name="sketch-src"]:checked').value === 'existing';
+    const body = existing ? { id: $('#sketch-existing').value } : { title: $('#sketch-title').value.trim() };
+    if (existing && !body.id) return toast('Pick a sketch first.');
+    const tab = existing ? null : openTab();
+    try {
+      const res = await api('POST', '/api/sketches', body);
+      $('#sketch-pop').hidden = true;
+      if (!existing) showIn(tab, res.url);
+      else toast(`Attached "${res.sketch.title}".`);
+      await load();
+    } catch (err) {
+      if (tab) tab.close();
+      toast(err.message, 5000);
+    }
+    return undefined;
+  }
 
   async function menuAction(action) {
     $('#menu').hidden = true;
@@ -748,11 +932,27 @@
         case 'general':
           openDraft({ kind: 'general' });
           break;
+        case 'pin':
+          await openPinPicker();
+          break;
+        case 'sketch':
+          await openSketchPicker();
+          break;
         case 'copy':
           await navigator.clipboard.writeText(SET
             ? `These review comments cover several repositories:\n${state.repos.map((r) => `- ${r.name}: ${r.root}`).join('\n')}\n\nFor each repository, run \`redline list -C <path>\` and address every open review comment it prints. After handling a comment, run \`redline resolve -C <path> <id>\`. If you disagree or need more information, run \`redline reply -C <path> <id> "<your note>"\` instead and leave the comment open.`
             : CLAUDE_PROMPT);
           toast('Prompt copied. Paste it into Claude Code in this repository.');
+          break;
+        case 'copy-review':
+          await navigator.clipboard.writeText(SET
+            ? `${REVIEW_PROMPT.replace(/`redline (diff|list|comment)/g, '`redline $1 -C <path>')}\n\nThe changes span these repositories:\n${state.repos.map((r) => `- ${r.name}: ${r.root}`).join('\n')}`
+            : REVIEW_PROMPT);
+          toast('Review prompt copied. Paste it into Claude Code in this repository.');
+          break;
+        case 'claude-review':
+          setClaudeTask('audit');
+          openClaudePanel();
           break;
         case 'round': {
           if (state.repo.target) return toast('Review rounds only work when reviewing the working tree.');
@@ -801,11 +1001,11 @@
 
   function renderClaudeButton() {
     const btn = $('#btn-claude');
-    const running = state.claude?.status === 'running' && state.claude.kind === 'review';
+    const running = state.claude?.status === 'running' && ['review', 'audit', 'sketch'].includes(state.claude.kind);
     const waiting = running && state.claude.pending?.length > 0;
     btn.classList.toggle('is-running', running && !waiting);
     btn.classList.toggle('is-waiting', waiting);
-    btn.textContent = waiting ? 'Claude needs your approval' : running ? 'Claude is working…' : 'Send to Claude';
+    btn.textContent = waiting ? 'Claude needs your approval' : running ? ({ audit: 'Claude is reviewing…', sketch: 'Claude is building…' }[state.claude.kind] || 'Claude is working…') : 'Send to Claude';
     const base = document.title.replace(/^\(!\) /, '');
     document.title = waiting ? `(!) ${base}` : base;
   }
@@ -848,25 +1048,41 @@
     const running = c.status === 'running';
     $('#claude-form').hidden = running;
     renderPermissions();
-    $('#claude-status').textContent = { idle: '', running: 'Working…', done: 'Finished', failed: 'Failed' }[c.status] || '';
+    $('#claude-status').textContent = { idle: '', running: c.kind === 'audit' ? 'Reviewing…' : 'Working…', done: 'Finished', failed: 'Failed' }[c.status] || '';
     $('#claude-status').className = `claude-status st-${c.status}`;
-    const open = openComments().length;
-    $('#claude-hint').textContent = open ? `${open} open comment${open === 1 ? '' : 's'} will be sent.` : 'Add a comment first.';
-    $('#claude-start').disabled = !open || running;
+    const ready = { audit: changedFiles().length, sketch: state.sketches.length }[claudeTask()] ?? openComments().length;
+    $('#claude-hint').textContent = claudeHint();
+    $('#claude-start').disabled = !ready || running;
     const log = $('#claude-log');
     const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
-    log.innerHTML = c.kind === 'review' || running ? claudeLogHtml(c.log || []) : '';
+    log.innerHTML = ['review', 'audit', 'sketch'].includes(c.kind) || running ? claudeLogHtml(c.log || []) : '';
     if (atBottom) log.scrollTop = log.scrollHeight;
     const actions = [];
     if (running) actions.push('<button class="ghost" data-claude="stop">Stop Claude</button>');
-    if (!running && c.kind === 'review' && c.status !== 'idle' && state.lastRound && !state.repo.target) {
+    if (!running && (c.kind === 'review' || c.kind === 'sketch') && c.status !== 'idle' && state.lastRound && !state.repo.target) {
       actions.push(`<button class="primary" data-claude="show-changes">Show what Claude changed</button>`);
     }
     if (!running && c.costUsd != null) actions.push(`<span class="hint">Cost: $${c.costUsd.toFixed(2)}</span>`);
     $('#claude-actions').innerHTML = actions.join('');
   }
 
+  function claudeHint() {
+    if (claudeTask() === 'sketch') {
+      const n = state.sketches.length;
+      return n ? `Claude will build what ${n === 1 ? 'the attached sketch shows' : `the ${n} attached sketches show`}, and handle open comments too.` : 'Attach a sketch first: open the ⋯ menu and click Attach a sketch.';
+    }
+    if (claudeTask() === 'audit') {
+      const n = changedFiles().length;
+      return n ? `Claude will review ${n} changed file${n === 1 ? '' : 's'}.` : 'There are no changes to review.';
+    }
+    const open = openComments();
+    if (!open.length) return 'Add a comment first.';
+    const flagged = open.filter(isAgent).length;
+    return `${open.length} open comment${open.length === 1 ? '' : 's'}${flagged ? ` (${flagged} flagged by Claude)` : ''} will be sent.`;
+  }
+
   function openClaudePanel() {
+    if (!taskPicked) setClaudeTask(openComments().some((c) => !isAgent(c)) ? 'review' : 'audit');
     $('#claude-panel').hidden = false;
     document.body.classList.add('has-drawer');
     renderClaudePanel();
@@ -878,9 +1094,72 @@
     document.body.classList.remove('has-drawer');
   }
 
+  const MODE_KEY = 'redline.claudeMode';
+  const MODE_HELP = {
+    acceptEdits: 'Claude edits files and resolves or replies to each comment. For anything else, such as running a command or reading another repository, it asks you here first. To allow something in every run, add it to <code>claude.allowedTools</code> in <code>~/.config/redline/config.json</code>.',
+    auto: 'Claude edits files and resolves or replies to each comment. Claude Code\'s auto mode lets it run commands and read other files without asking you, and blocks actions that look risky or go beyond what your comments ask for.',
+  };
+  const AUDIT_HELP = {
+    acceptEdits: 'Claude reads the changes and flags bugs, risks and questions as comments marked <b>Claude</b>. It can\'t edit files. For anything beyond reading the repository, such as running a command, it asks you here first. Reply to a flag, resolve it to dismiss it, or leave it open and send it back to Claude to fix.',
+    auto: 'Claude reads the changes and flags bugs, risks and questions as comments marked <b>Claude</b>. It can\'t edit files, but auto mode lets it run read-only commands such as your tests without asking you. Reply to a flag, resolve it to dismiss it, or leave it open and send it back to Claude to fix.',
+  };
+  const SKETCH_HELP = {
+    acceptEdits: 'Claude reads each attached sketch and its comments in imagination, builds it in this repository, and replies on the sketch when something is unclear. For anything beyond editing files here, it asks you first.',
+    auto: 'Claude reads each attached sketch and its comments in imagination, builds it in this repository, and replies on the sketch when something is unclear. Claude Code\'s auto mode lets it run commands without asking you, and blocks actions that look risky.',
+  };
+  const TASK_PLACEHOLDER = {
+    sketch: 'Extra instructions (optional), e.g. Put the new page under the settings section.',
+    review: 'Extra instructions (optional), e.g. Run the specs for anything you touch.',
+    audit: 'What to focus on (optional), e.g. Check the migration and the error handling.',
+  };
+  let taskPicked = false;
+
+  function claudeMode() {
+    return $('#claude-mode input:checked')?.value || 'acceptEdits';
+  }
+
+  function claudeTask() {
+    return $('#claude-task input:checked')?.value || 'review';
+  }
+
+  function renderClaudeHelp() {
+    const task = claudeTask();
+    $('#claude-mode-help').innerHTML = ({ audit: AUDIT_HELP, sketch: SKETCH_HELP }[task] || MODE_HELP)[claudeMode()];
+    $('#claude-instructions').placeholder = TASK_PLACEHOLDER[task];
+    $('#claude-start').textContent = { audit: 'Start review', sketch: 'Start building' }[task] || 'Start';
+  }
+
+  function setClaudeTask(task) {
+    taskPicked = true;
+    $(`#claude-task input[value="${task}"]`).checked = true;
+    renderClaudeHelp();
+    if (!$('#claude-panel').hidden) renderClaudePanel();
+  }
+
+  function initClaudeMode() {
+    let saved = null;
+    try {
+      saved = localStorage.getItem(MODE_KEY);
+    } catch {
+      saved = null;
+    }
+    const mode = MODE_HELP[saved] ? saved : (FEATURES.has('auto-mode') ? 'auto' : 'acceptEdits');
+    $(`#claude-mode input[value="${mode}"]`).checked = true;
+    renderClaudeHelp();
+    $('#claude-task').addEventListener('change', () => setClaudeTask(claudeTask()));
+    $('#claude-mode').addEventListener('change', () => {
+      renderClaudeHelp();
+      try {
+        localStorage.setItem(MODE_KEY, claudeMode());
+      } catch {
+        // per-browser convenience only
+      }
+    });
+  }
+
   async function startClaude() {
     try {
-      const snap = await api('POST', '/api/claude/start', { kind: 'review', instructions: $('#claude-instructions').value });
+      const snap = await api('POST', '/api/claude/start', { kind: claudeTask(), instructions: $('#claude-instructions').value, permissionMode: claudeMode() });
       state.claude = snap;
       if (snap.round) {
         state.lastRound = snap.round.n;
@@ -905,7 +1184,10 @@
         if (state.claude.status === 'running') {
           watchClaude();
         } else if (prev === 'running') {
-          toast(state.claude.status === 'done' ? 'Claude finished. Click Show what Claude changed in the Claude panel to review its edits.' : 'Claude stopped before finishing.', 5000);
+          const done = state.claude.status === 'done';
+          if (state.claude.kind === 'sketch') toast(done ? 'Claude finished building. Click Show what Claude changed in the Claude panel to review its edits.' : 'Claude stopped before finishing.', 5000);
+          else if (state.claude.kind === 'audit') toast(done ? 'Claude finished its review. Press N to step through its comments.' : 'Claude stopped before finishing its review.', 5000);
+          else toast(done ? 'Claude finished. Click Show what Claude changed in the Claude panel to review its edits.' : 'Claude stopped before finishing.', 5000);
           if (!state.draft) await load();
         }
       } catch {
@@ -918,6 +1200,8 @@
 
   document.addEventListener('click', (e) => {
     if (!e.target.closest('#compare-pop, #btn-compare')) $('#compare-pop').hidden = true;
+    if (!e.target.closest('#pin-pop, [data-menu="pin"]')) $('#pin-pop').hidden = true;
+    if (!e.target.closest('#sketch-pop, [data-menu="sketch"]')) $('#sketch-pop').hidden = true;
     if (!e.target.closest('.menu-wrap')) $('#menu').hidden = true;
 
     const menuItem = e.target.closest('[data-menu]');
@@ -944,12 +1228,16 @@
       case 'line': return onLineClick(t.closest('tr.line'), fileIdx, e.shiftKey);
       case 'expand': return expand(fileIdx, Number(t.dataset.from), Number(t.dataset.to));
       case 'file-comment': return openDraft({ kind: 'file', fileIdx });
+      case 'unpin': return unpin(fileIdx);
       case 'reply': return openDraft({ kind: 'reply', id });
       case 'edit': return openDraft({ kind: 'edit', id, text: commentByKey(id).body });
       case 'resolve':
       case 'reopen':
       case 'delete':
         return commentAction(t.dataset.act, id);
+      case 'sketch': return sketchForComment(id);
+      case 'unlink-sketch': return unlinkSketch(id);
+      case 'detach-sketch': return detachSketch(t.closest('[data-sketch]').dataset.sketch);
       case 'suggest': return insertSuggestion();
       case 'draft-cancel': return cancelDraft();
       case 'draft-save': return saveDraft();
@@ -998,6 +1286,7 @@
     }
     if (e.key === 'Escape') {
       if (!$('#compare-pop').hidden) return void ($('#compare-pop').hidden = true);
+      if (!$('#pin-pop').hidden) return void ($('#pin-pop').hidden = true);
       if (!$('#menu').hidden) return void ($('#menu').hidden = true);
       if (!$('#claude-panel').hidden) return closeClaudePanel();
     }
@@ -1020,6 +1309,26 @@
   $('#btn-compare').addEventListener('click', openCompare);
   $('#cmp-apply').addEventListener('click', applyCompare);
   $('#cmp-cancel').addEventListener('click', () => { $('#compare-pop').hidden = true; });
+  $('#pin-cancel').addEventListener('click', () => { $('#pin-pop').hidden = true; });
+  $('#sketch-cancel').addEventListener('click', () => { $('#sketch-pop').hidden = true; });
+  $('#sketch-apply').addEventListener('click', applySketch);
+  $('#sketch-title').addEventListener('focus', () => { document.querySelector('input[name="sketch-src"][value="new"]').checked = true; });
+  $('#sketch-existing').addEventListener('focus', () => { document.querySelector('input[name="sketch-src"][value="existing"]').checked = true; });
+  $('#sketch-title').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      applySketch();
+    }
+  });
+  if (!SKETCHES) document.querySelectorAll('[data-feature="sketches"]').forEach((el) => { el.hidden = true; });
+  $('#pin-apply').addEventListener('click', applyPin);
+  $('#pin-repo').addEventListener('change', loadPinFiles);
+  $('#pin-path').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      applyPin();
+    }
+  });
   $('#btn-menu').addEventListener('click', () => {
     const menu = $('#menu');
     menu.hidden = !menu.hidden;
@@ -1028,6 +1337,7 @@
   $('#btn-claude').addEventListener('click', () => ($('#claude-panel').hidden ? openClaudePanel() : closeClaudePanel()));
   $('#claude-close').addEventListener('click', closeClaudePanel);
   $('#claude-start').addEventListener('click', startClaude);
+  initClaudeMode();
 
   // ---------- loading & live updates ----------
 
@@ -1048,12 +1358,19 @@
       state.rounds = data.rounds || [];
       state.since = data.view.since;
       state.claude = data.claude;
+      state.sketches = data.sketches || [];
+      state.sketchInfo = data.sketchInfo || {};
       if (!state.lastRound && state.rounds.length) state.lastRound = state.rounds[state.rounds.length - 1].n;
       if (first) state.files.filter((f) => lineCount(f) > LARGE_FILE_LINES).forEach((f) => state.collapsed.add(fkey(f)));
       document.title = `redline · ${data.repo.name}`;
       render();
       if (!$('#claude-panel').hidden) renderClaudePanel();
       if (state.claude?.status === 'running') watchClaude();
+      if (first && location.hash === '#claude' && FEATURES.has('claude')) {
+        window.history.replaceState(null, '', location.pathname + location.search);
+        if (state.claude?.kind === 'sketch') setClaudeTask('sketch');
+        openClaudePanel();
+      }
       window.scrollTo(0, y);
       $('#banner').hidden = true;
       await syncFingerprint();
@@ -1072,7 +1389,7 @@
         await load();
         return;
       }
-      if (fp.comments !== state.fp.comments && !state.draft) {
+      if ((fp.comments !== state.fp.comments || fp.sketches !== state.fp.sketches) && !state.draft) {
         await load();
         return;
       }

@@ -54,7 +54,7 @@ This runs the same hub in a container that restarts with Docker.
 - To use another folder, port or state folder, set `REDLINE_ROOT`, `REDLINE_PORT` or `REDLINE_STATE` before running the command.
 - After pulling changes, rebuild with `docker compose up -d --build`. To stop it, run `docker compose down`.
 
-**Send to Claude** and **Summarize with Claude** are turned off in Docker, because the container can't use your Claude Code login. Hand reviews to Claude from your Mac with `/redline` or **Copy prompt for Claude**. You also can't add repositories from outside the mounted folder.
+**Send to Claude** and **Summarize with Claude** are turned off in Docker, because the container can't use your Claude Code login. Hand reviews to Claude from your Mac with `/redline` and `/redline-review`, or with the **Copy prompt** items in the ⋯ menu. You also can't add repositories from outside the mounted folder.
 
 The menu bar app ([menubar/README.md](menubar/README.md)) lists repositories with changes and opens them in whichever hub is running.
 
@@ -69,6 +69,7 @@ The menu bar app ([menubar/README.md](menubar/README.md)) lists repositories wit
 - **Comment** by clicking a line number, or the `+` that appears when you hover over a line. Shift-click another line number to cover a range. You can also comment on a whole file, or add a general comment from the ⋯ menu.
 - **Suggest code:** in a line comment, click **± Suggest change** and edit the inserted block. Claude is told to apply it exactly.
 - **Show more context** with the ↓ ↑ ↕ buttons between changes, or click the hunk header to show the whole gap.
+- **Flag code you didn't change:** to point out code the change might affect, open the ⋯ menu, click **Add an unchanged file**, and pick the file. It shows up under **Unchanged files** with its whole content, and you comment on it like any other file. Files that only have comments, for example from a Claude review, show the lines around each comment. To take a file you added out of the review, click **Remove**. Its comments stay.
 - **Mark files as viewed** to collapse them. A file is un-ticked automatically if it changes again.
 - **Shortcuts:** press `j` / `k` to move between files, `⌘Enter` to save a comment and `Esc` to cancel it.
 
@@ -78,7 +79,7 @@ Code is syntax-highlighted. The page notices when files change on disk, and pick
 
 There are three ways to do this:
 
-1. **Click Send to Claude.** redline runs Claude Code headless (`claude -p`) and streams what it does into a side panel. Claude can edit files and run `redline list`, `redline resolve` and `redline reply`. Nothing else is allowed unless you add it to `claude.allowedTools` in the config (see below). When it finishes, click **Show what Claude changed** to see only Claude's edits.
+1. **Click Send to Claude.** redline runs Claude Code headless (`claude -p`) and streams what it does into a side panel. Claude can edit files and run `redline list`, `redline resolve`, `redline reopen` and `redline reply`. For anything else, it asks you first (see below), unless you pick **Auto mode**. When it finishes, click **Show what Claude changed** to see only Claude's edits.
 2. **Run `/redline` in Claude Code.** Install the slash command once:
    ```bash
    mkdir -p ~/.claude/commands && cp ~/dev/private/redline/claude/commands/redline.md ~/.claude/commands/
@@ -95,7 +96,46 @@ During a Send to Claude run, Claude can always run the `redline` commands and ed
 
 A request that gets no answer within 20 minutes is denied. Requests still open when the run ends are denied too. To allow something in every run without being asked, add it to `claude.allowedTools` in the config.
 
+### Auto mode
+
+To skip the questions, pick **Auto mode** above the instructions box before you click **Start**. The run then uses Claude Code's auto mode (`--permission-mode auto`): Claude runs commands and reads files outside the repository without asking you, and Claude Code blocks actions that look risky or go beyond what your comments ask for. Your comments and extra instructions count as the request, so anything they ask for is allowed, including commands that delete files or send data elsewhere. Use **Ask me** when you want to approve each step yourself.
+
+redline remembers your choice in this browser. To make auto mode the default, set `claude.permissionMode` to `"auto"` in the config.
+
 In all three ways of handing over a review, Claude reads the comments with `redline list`. The comments don't live in the repository, so Claude can't find them by browsing files.
+
+## Let Claude review the changes
+
+Claude can review the changes too, and flag what it finds as comments for you. It doesn't edit any files during a review.
+
+- **In redline:** open the ⋯ menu and click **Review with Claude**, or click **Send to Claude** and pick **Review the changes**. Optionally say what to focus on, then click **Start review**. Claude's comments appear on the page as it works.
+- **In Claude Code:** run `/redline-review`. Install the slash command once:
+  ```bash
+  mkdir -p ~/.claude/commands && cp ~/dev/private/redline/claude/commands/redline-review.md ~/.claude/commands/
+  ```
+- **Anywhere else:** open the ⋯ menu, click **Copy review prompt for Claude**, and paste it into a Claude Code session.
+
+Claude's comments have a purple edge, a **Claude** tag and a kind: **Issue** (a bug or risk), **Suggestion**, **Question** or **Nit**. Press `n` to step through them. For each one:
+
+- To dismiss it, click **Resolve** or **Delete**.
+- To answer or push back, click **Reply**.
+- To have it fixed, leave it open and click **Send to Claude** with **Fix my comments**. Claude treats its own open flags as requests, and reads your replies to them.
+
+Claude runs `redline list` first, so it doesn't repeat comments that are already there when you review again. Review history leaves Claude's comments out of **Summarize with Claude**, so the report covers only the feedback you give.
+
+With **Ask me**, a review can read the repositories under review, and asks you before it runs any other command. With **Auto mode**, it can also run read-only commands, such as your tests, without asking.
+
+## Sketches
+
+When code is easier to show than describe, draw it in [imagination](../imagination) and hand the sketch to Claude with the review. Both hubs have to be running. redline starts imagination when you need it, if imagination is installed.
+
+- **Attach a sketch to the review:** open the ⋯ menu, click **Attach a sketch**, and draw a new one or pick an existing one. Attached sketches show at the top of the review. Click **Remove from review** to take one off. The sketch stays in imagination.
+- **Draw from a comment:** click **Sketch** on a comment. A new sketch opens in imagination, linked to that comment. Its thumbnail shows in the comment and updates as you draw.
+- **Hand them to Claude:** `redline list` and `REVIEW.md` list the sketches and tell Claude to read them with imagination's `read_sketch` tool. **Send to Claude** runs get imagination's tools, so Claude can look at the sketches and reply on them. Pick **Build the sketches** in the Claude panel to have Claude build what the attached sketches show.
+
+You can also start a build from imagination: click **Send to Claude** on the sketch, pick **Build it in a repository**, and pick the repository. The review opens here with the run in the Claude panel.
+
+Sketches aren't available in review sets or in Docker. Finishing a review removes its sketches from the review, but they stay in imagination.
 
 ## Review rounds
 
@@ -121,9 +161,15 @@ Everything lives under `~/.redline/` (move it with `REDLINE_HOME`):
 | `hub-extras.json` | Repositories added from outside the roots |
 | `history/`, `patterns.md` | Archived reviews and the summary report |
 
+Sketches live in imagination (`~/.imagination/`). redline stores only which sketches a review or comment points at, in `comments.json`.
+
 Settings go in `~/.config/redline/config.json`. `<hash>` is taken from the repository's full path, so two checkouts with the same name don't share comments.
 
 Comments follow their code. If the lines you commented on move, redline finds them again. If they change, the comment is marked **Outdated** and keeps a copy of the original snippet.
+
+Resolving a comment also keeps a copy of its lines. If a later edit changes them, `redline list` lists the comment under **Changed since resolved**, so you can check that the fix survived. A comment that's reopened after being resolved is marked **Reopened**. Comments can't point at blank lines: anchor them on the line they're about.
+
+The hub, the page and the `redline` commands take turns writing `comments.json` (they wait on `repos/<name>-<hash>/lock`), so a resolve or reply from Claude can't be lost while the page is saving.
 
 ### Config
 
@@ -148,11 +194,13 @@ Comments follow their code. If the lines you commented on move, redline finds th
 | `redline service install [--dry-run]` / `uninstall` / `status` | Let launchd keep the hub running |
 | `redline hub [--roots a:b] [--host] [--port]` | Run the hub in the foreground (what Docker and launchd run) |
 | `redline [path] --standalone` | Run a separate server for one repository in the foreground |
-| `redline list` | Print the open comments as Markdown (`--json`, `--json --all`) |
+| `redline list` | Print the open comments as Markdown (`--ids` for one line per comment, `--json`, `--json --all`) |
 | `redline resolve <id>...` | Mark comments as resolved |
 | `redline reopen <id>...` | Reopen comments |
-| `redline reply <id> <text>` | Reply to a comment (the author is `claude`; set another with `--as <name>`) |
+| `redline reply <id> <text>` | Reply to a comment (the author is `claude`; set another with `--as <name>`). Add `--resolve` to resolve it as well. |
 | `redline path` | Print where the repository's `REVIEW.md` is stored |
+| `redline diff [file...]` | Print the diff under review, the same one the page shows |
+| `redline comment <file>[:<line>[-<end>]] <text>` | Add a comment (the author is `claude`; set another with `--as <name>`). Add `--old` for removed lines, `--kind issue\|suggestion\|question\|nit` (default `issue`), or use `--general` instead of a file. Leave out the text to read it from stdin. |
 
 Add `-C <path>` to the comment commands to work on another repository.
 
