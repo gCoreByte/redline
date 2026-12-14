@@ -44,9 +44,10 @@ Comments (for you and Claude Code)
 
 For agents (Claude Code, Codex or any other)
   redline diff [file...]          Print the diff under review (what the redline page shows).
-  redline comment <file>[:<line>[-<end>]] [--old] [--kind issue|suggestion|question|nit] <text>
+  redline comment <file>[:<line>[-<end>]] [--old] [--kind issue|suggestion|question|nit|note] <text>
   redline comment --general [--kind ...] <text>
-      Flag something for the reviewer. Without a line, the comment covers the whole file.
+      Flag something for the reviewer, or explain it with --kind note. Without a line, the
+      comment covers the whole file.
       --old points at removed lines, numbered as in the base version. Reads the text from
       stdin when you leave it out. The author is the agent (see "Who wrote it" below).
 

@@ -46,7 +46,7 @@
     return out + inline(text.slice(last));
   }
 
-  const KIND_LABELS = { issue: 'Issue', suggestion: 'Suggestion', question: 'Question', nit: 'Nit' };
+  const KIND_LABELS = { issue: 'Issue', suggestion: 'Suggestion', question: 'Question', nit: 'Nit', note: 'Note' };
   const isAgent = (c) => Boolean(c.author) && c.author !== 'reviewer';
   const KNOWN_AGENTS = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini', agent: 'Agent' };
   const authorLabel = (author) => KNOWN_AGENTS[String(author).toLowerCase()] || author;
@@ -55,7 +55,7 @@
     if (!isAgent(c)) return '';
     const who = authorLabel(c.author);
     const kind = KIND_LABELS[c.kind] ? c.kind : 'issue';
-    return `<span class="tag by-agent" title="Flagged by ${esc(who)} during a review">${esc(who)}</span><span class="tag kind-${kind}">${KIND_LABELS[kind]}</span>`;
+    return `<span class="tag by-agent" title="${kind === 'note' ? 'Added' : 'Flagged'} by ${esc(who)} during a review">${esc(who)}</span><span class="tag kind-${kind}">${KIND_LABELS[kind]}</span>`;
   }
 
   function renderMarkdown(md) {

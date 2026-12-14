@@ -15,6 +15,8 @@ Work through every open comment:
 4. If you disagree, the request is unclear, or you need a decision from the reviewer, don't guess. Run `redline reply <id> "<your note>"` without `--resolve` and leave the comment open. Do this too when the comment leaves a real choice to the reviewer, even if you have a good default.
 5. If `redline list` shows "Changed since resolved", a later edit touched code under a comment that was already resolved. Check that the fix is still in place, and run `redline reopen <id>` and fix it again if it isn't.
 
+Comments of kind `note` explain the code and ask for no change. Skip them unless a reply asks for something.
+
 After a large rewrite, run `redline list` again before you finish, so you catch fixes the rewrite undid.
 
 When you're done, give a short summary: which comments you resolved, which you replied to, and anything you couldn't do.

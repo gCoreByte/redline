@@ -439,6 +439,7 @@ main { padding: 16px 20px 80vh; min-width: 0; }
 .tag.kind-issue { background: var(--del-bg); color: var(--del-ink); }
 .tag.kind-suggestion { background: var(--accent-soft); color: var(--accent); }
 .tag.kind-question { background: var(--warn-bg); color: var(--warn); }
+.tag.kind-note { background: var(--ok-bg); color: var(--ok); }
 
 .reply { margin-top: 8px; padding: 6px 10px; border-radius: var(--radius); background: var(--surface-2); }
 .reply.from-agent { background: var(--hunk-bg); }

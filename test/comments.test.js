@@ -79,6 +79,18 @@ test('list --ids prints one line per open comment', () => {
   assert.equal(lines[2], `${second}  general  [issue, 1 reply]  Add a changelog entry.`);
 });
 
+test('a note asks for no change', () => {
+  const dir = sandbox();
+  cli(dir, ['comment', 'a.rb:2', '--kind', 'note', 'This returns the value the spec expects.']);
+  const [id] = openIds(dir);
+
+  assert.equal(comment(dir, id).kind, 'note');
+  assert.equal(cli(dir, ['list', '--ids']).trim().split('\n')[1], `${id}  a.rb:2  [note]  This returns the value the spec expects.`);
+  const md = cli(dir, ['list']);
+  assert.match(md, /`a\.rb:2` · line 2 · note added by Claude/);
+  assert.match(md, /Comments of kind "note" explain the code and ask for no change/);
+});
+
 test('a second comment on the same lines does not repeat the snippet', () => {
   const dir = sandbox();
   cli(dir, ['comment', 'a.rb:2', 'First point.']);

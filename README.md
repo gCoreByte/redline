@@ -127,7 +127,7 @@ To allow a command in every run, add it to `claude.allowedTools` in the config.
 
 Open the ⋯ menu and click **Review with Claude**, or run `/redline-review` in your agent. The agent flags what it finds as comments and edits no files.
 
-Agent comments have a purple edge, the agent's name and a kind: **Issue**, **Suggestion**, **Question** or **Nit**. Click **Resolve** to dismiss one, **Reply** to push back, or leave it open and send it back to have it fixed.
+Agent comments have a purple edge, the agent's name and a kind: **Issue**, **Suggestion**, **Question**, **Nit** or **Note**. A note explains the code and asks for no change. Click **Resolve** to dismiss one, **Reply** to push back, or leave it open and send it back to have it fixed.
 
 ## Screens
 
@@ -238,7 +238,7 @@ Environment variables:
 | `redline setup claude` / `codex` / `guide` | Install the agent commands, or print agent instructions |
 | `redline list` | Print the open comments (`--ids`, `--json`, `--json --all`) |
 | `redline diff [file...]` | Print the diff under review |
-| `redline comment <file>[:<line>[-<end>]] <text>` | Add a comment (`--old`, `--kind issue\|suggestion\|question\|nit`, `--general`, `--shot`) |
+| `redline comment <file>[:<line>[-<end>]] <text>` | Add a comment (`--old`, `--kind issue\|suggestion\|question\|nit\|note`, `--general`, `--shot`) |
 | `redline reply <id> <text> [--resolve]` | Reply to a comment |
 | `redline resolve <id>...` / `reopen <id>...` | Resolve or reopen comments |
 | `redline path` | Print where the repository's `REVIEW.md` is stored |
