@@ -266,7 +266,7 @@ async function main() {
     servers.stop();
   }
   console.log(`\nDone. Open it with: redline ${root}`);
-  console.log('To take new screenshots, run `node ~/dev/private/redline/demo/serve.js` first, so both versions of the app are running.');
+  console.log(`To take new screenshots, run "node ${path.join(__dirname, 'serve.js')}" first, so both versions of the app are running.`);
 }
 
 main().catch((err) => {
