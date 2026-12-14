@@ -13,7 +13,8 @@ const store = require('../lib/store');
 const gitLib = require('../lib/git');
 const screens = require('../lib/screens');
 const logins = require('../lib/logins');
-const { findChrome } = require('../lib/browser');
+const browserLib = require('../lib/browser');
+const { findChrome } = browserLib;
 
 const BIN = path.join(__dirname, '..', 'bin', 'redline');
 const cli = (cwd, args) => execFileSync(process.execPath, [BIN, ...args], { cwd, stdio: 'pipe', env: process.env }).toString();
@@ -54,6 +55,14 @@ function fakeApp() {
     if (req.url === '/private' && !signedIn) {
       res.writeHead(302, { Location: '/login?back=/private' });
       res.end();
+      return;
+    }
+    if (req.url === '/clients') {
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      res.end(`<body style="margin:0;font:16px sans-serif"><h1>Clients</h1><button onclick="setTimeout(() => { document.querySelector('.modal').hidden = false; }, 300)">New client</button>
+        <div class="modal" hidden style="position:fixed;left:100px;top:120px;width:320px;height:180px;background:#fff;border:2px solid #333">
+          <label>Name <input id="client-name"></label><p id="echo"></p></div>
+        <script>document.getElementById('client-name').addEventListener('input', (e) => { document.getElementById('echo').textContent = 'Typed ' + e.target.value; });</script></body>`);
       return;
     }
     res.writeHead(200, { 'Content-Type': 'text/html' });
@@ -143,6 +152,37 @@ test('capturing signs in with a saved login and leaves the repository untouched'
     const png = fs.readFileSync(screens.imageFile(dir, capture.id, 'dashboard'));
     assert.equal(png.subarray(1, 4).toString(), 'PNG');
     assert.equal(run('status', '--porcelain', '--ignored'), before);
+  } finally {
+    app.server.close();
+  }
+});
+
+test('steps open a modal before the screenshot and only captures the element', { skip: !findChrome() && 'Chrome is not installed' }, async () => {
+  const { dir } = sandbox();
+  const app = await fakeApp();
+  try {
+    assert.throws(() => browserLib.cleanSteps('jump .x'), /Unknown step/);
+    assert.deepEqual(browserLib.parseStep('type #a = x = y'), { action: 'type', selector: '#a', text: 'x = y' });
+    await screens.saveSettings(dir, { baseUrl: app.url });
+    const page = await screens.addPage(dir, { path: '/clients', name: 'New client modal', width: 800, height: 600, steps: 'click text:New client\nwait .modal\ntype #client-name = Acme', only: '.modal' });
+    assert.deepEqual(page.steps, ['click text:New client', 'wait .modal', 'type #client-name = Acme']);
+    await screens.addPage(dir, { path: '/clients', name: 'Broken step', width: 800, height: 600, steps: ['click text:Nothing here'] });
+    const capture = await screens.capture(dir, {});
+    const [modal, broken] = capture.shots;
+    assert.equal(modal.error, undefined);
+    assert.equal(modal.width, 324 + 16);
+    assert.equal(modal.height, 184 + 16);
+    assert.match(broken.error, /Step "click text:Nothing here" failed: Couldn't find text:Nothing here/);
+
+    const browser = await browserLib.launch({ config: {}, profile: 'steps-check' });
+    try {
+      const tab = await browser.newPage({ width: 800, height: 600 });
+      await tab.goto(`${app.url}/clients`);
+      await browserLib.runSteps(tab, page.steps);
+      assert.equal(await tab.evaluate("document.getElementById('echo').textContent"), 'Typed Acme');
+    } finally {
+      await browser.close();
+    }
   } finally {
     app.server.close();
   }

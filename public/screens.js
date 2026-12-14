@@ -87,11 +87,17 @@
     sketchSel.value = keepSketch;
   }
 
+  function stepsHtml(p) {
+    if (!p.steps || !p.steps.length) return '';
+    return `<ol class="pl-steps">${p.steps.map((st) => `<li><code>${esc(st)}</code></li>`).join('')}</ol>`;
+  }
+
   function renderPages() {
     const { pages, suggestions } = state.data.config;
     $('#page-list').innerHTML = pages.length ? pages.map((p) => `<li data-page="${esc(p.id)}">
         <div class="pl-main"><b>${esc(p.name)}</b> <code>${esc(p.path)}</code></div>
-        <div class="pl-meta">${p.width}×${p.height}${p.fullPage ? ' · full page' : ''}${p.login ? ` · ${esc(loginName(p.login))}` : ''}</div>
+        <div class="pl-meta">${p.width}×${p.height}${p.only ? ` · only <code>${esc(p.only)}</code>` : p.fullPage ? ' · full page' : ''}${p.login ? ` · ${esc(loginName(p.login))}` : ''}</div>
+        ${stepsHtml(p)}
         ${p.sketch ? `<div class="pl-meta">Target sketch: <a href="${esc(state.data.sketchInfo[p.sketch.id]?.url || '#')}" target="_blank" rel="noreferrer">${esc(p.sketch.title || p.sketch.id)}</a></div>` : ''}
         <div class="pl-actions"><button class="ghost sm" data-act="edit-page">Edit</button><button class="ghost sm danger" data-act="remove-page">Remove</button></div>
       </li>`).join('') : '<li class="muted small">No pages yet.</li>';
@@ -99,6 +105,7 @@
         <div class="pl-main"><b>${esc(s.name)}</b> <code>${esc(s.path)}</code></div>
         ${s.reason ? `<div class="pl-meta">${esc(s.reason)}</div>` : ''}
         ${s.login ? `<div class="pl-meta">Login: ${esc(loginName(s.login))}</div>` : ''}
+        ${stepsHtml(s)}${s.only ? `<div class="pl-meta">Only <code>${esc(s.only)}</code></div>` : ''}
         <div class="pl-actions"><button class="primary sm" data-act="accept">Add</button><button class="ghost sm" data-act="dismiss">Dismiss</button></div>
       </li>`).join('')}</ul>` : '';
   }
@@ -402,6 +409,8 @@
     form.width.value = p.width;
     form.height.value = p.height;
     form.fullPage.checked = p.fullPage !== false;
+    form.steps.value = (p.steps || []).join('\n');
+    form.only.value = p.only || '';
     form.sketch.value = p.sketch?.id || '';
     $('#page-submit').textContent = 'Save page';
     $('#page-cancel').hidden = false;
@@ -482,7 +491,7 @@
       if (act === 'accept' || act === 'dismiss') {
         const sid = t.closest('[data-suggestion]').dataset.suggestion;
         const s = state.data.config.suggestions.find((x) => x.id === sid);
-        if (act === 'accept') await api('POST', '/api/screens/pages', { name: s.name, path: s.path, login: s.login, suggestion: s.id });
+        if (act === 'accept') await api('POST', '/api/screens/pages', { name: s.name, path: s.path, login: s.login, steps: s.steps || [], only: s.only || null, suggestion: s.id });
         else await api('DELETE', `/api/screens/suggestions/${sid}`);
         return load();
       }

@@ -144,6 +144,7 @@ When a change affects how pages look, open **Screens** in the top bar. redline s
 1. **Set up the app.** Enter the URL your app runs on, for example `http://localhost:3000`. To compare against the old code, also enter a reference URL such as your staging host.
 2. **Add logins** for pages that need someone signed in. A login has a name, the sign-in page URL, a username and a password, and optionally a project so it's offered only in that repository. redline finds the sign-in form by itself; fill in the selectors only when it can't. Only you can read the logins file, `~/.redline/logins.json`. Passwords never leave redline: Claude sees only the login's id and username.
 3. **Add pages:** a path, a name, a login and a window size. Click **Suggest with Claude** to have Claude read the diff, work out which pages it changes and suggest them with the right login. Click **Add** on the suggestions you want.
+   For a modal, a tab or a menu that opens only after a click, add **Steps before the screenshot**, one per line: `click text:New client`, `wait .modal`, `type #name = Acme`, `press Enter`, `hover .menu` or `wait 500`. A selector is CSS or `text:` followed by the visible text. Enter a selector in **Capture only this element** to capture just the modal. Claude adds steps to its suggestions when a change is only visible after a click, and tries them first.
 4. **Click Capture pages.** If a page shows a sign-in form, redline signs in with the page's login and tries again. Each capture is kept, so capture again after a change and pick what to **Compare with**: an earlier capture or a reference capture. View the two **side by side**, with a **slider**, or as a **difference** that lights up only what changed.
 5. **Compare with a sketch:** give a page a target sketch from imagination in its settings, or pick **Draw a new sketch**. Then pick **Target sketches** in **Compare with** to see the sketch next to the screenshot. Claude reads a page's target sketch when it works on a screenshot comment or looks at the screenshots.
 6. **Comment** by dragging across a screenshot to mark a region, or click **Comment on the page**. Screenshot comments show in the review like any other, and **Send to Claude** hands them over with the image and the marked region. Claude can recapture the page to check its fix.
@@ -153,7 +154,7 @@ From the command line, and for Claude Code:
 
 - `redline shots` lists the pages and captures with the path of every image.
 - `redline shots capture [--page <id>] [--reference]` takes new screenshots.
-- `redline shots url <url> --login <id>` screenshots any URL, signed in.
+- `redline shots url <url> --login <id> [--step <step>]... [--only <selector>]` screenshots any URL, signed in, after running the steps.
 - `redline logins` lists the logins for the repository, without passwords.
 - `redline comment --shot <capture>/<page>@x,y,w,h '<text>'` flags something on a screenshot.
 

@@ -55,10 +55,14 @@ Screenshots (for you and Claude Code)
   redline shots capture [--page <id>]... [--reference] [--label <text>]
       Screenshot the pages (all, or the ones given) and print where each image is. --reference
       captures the reference host (e.g. staging) instead of the app URL. Signs in with each page's login.
-  redline shots suggest <path> [--name <text>] [--login <id>] [--reason <text>]
-      Suggest a page for the reviewer to add to the page list.
-  redline shots url <url> [--login <id>] [--width 1440] [--height 900]
-      Screenshot any URL, signing in with the login first if the page asks for it. Prints the image path.
+  redline shots suggest <path> [--name <text>] [--login <id>] [--reason <text>] [--step <step>]... [--only <selector>]
+      Suggest a page for the reviewer to add to the page list. Give --step once per step to run before
+      the screenshot, for a modal, a tab or a menu: click <selector>, type <selector> = <text>,
+      press Enter|Escape|Tab|ArrowDown|ArrowUp|Space, hover <selector>, wait <selector> or wait <ms>.
+      A selector is CSS or text:<visible text>. --only <selector> captures just that element.
+  redline shots url <url> [--login <id>] [--width 1440] [--height 900] [--step <step>]... [--only <selector>]
+      Screenshot any URL, signing in with the login first if the page asks for it. Runs the steps
+      first, if any. Prints the image path. Use it to try steps before you suggest a page.
   redline logins                  List the saved logins for this repository (passwords are never shown).
   redline comment --shot <capture>/<page>[@x,y,w,h] [--kind ...] <text>
       Flag something on a screenshot, optionally on a region of it.
@@ -111,6 +115,8 @@ function parseArgs(argv) {
     else if (a === '--width') opts.width = Number(argv[++i]);
     else if (a === '--height') opts.height = Number(argv[++i]);
     else if (a === '--shot') opts.shot = argv[++i];
+    else if (a === '--step') (opts.steps = opts.steps || []).push(argv[++i]);
+    else if (a === '--only') opts.only = argv[++i];
     else if (a === '-C') opts.cwd = path.resolve(argv[++i]);
     else if (a === '-h' || a === '--help') opts.help = true;
     else opts._.push(a);
@@ -308,10 +314,10 @@ async function shotsCommand(opts) {
       console.log(`Reference URL: ${config.referenceUrl || '(not set)'}${config.referenceLogin ? ` · login ${config.referenceLogin}` : ''}`);
       console.log('\nPages:');
       if (!config.pages.length) console.log('  none yet');
-      for (const p of config.pages) console.log(`  ${p.id}  ${p.path}  "${p.name}"  ${p.width}×${p.height}${p.login ? `  login ${p.login}` : ''}${p.sketch ? `  target sketch ${p.sketch.id}${p.sketch.title ? ` "${p.sketch.title}"` : ''} (read it with the imagination tool read_sketch)` : ''}`);
+      for (const p of config.pages) console.log(`  ${p.id}  ${p.path}  "${p.name}"  ${p.width}×${p.height}${p.login ? `  login ${p.login}` : ''}${stepsText(p)}${p.sketch ? `  target sketch ${p.sketch.id}${p.sketch.title ? ` "${p.sketch.title}"` : ''} (read it with the imagination tool read_sketch)` : ''}`);
       if (config.suggestions.length) {
         console.log('\nSuggested pages (waiting for the reviewer):');
-        for (const sg of config.suggestions) console.log(`  ${sg.path}  "${sg.name}"${sg.reason ? `  ${sg.reason}` : ''}`);
+        for (const sg of config.suggestions) console.log(`  ${sg.path}  "${sg.name}"${stepsText(sg)}${sg.reason ? `  ${sg.reason}` : ''}`);
       }
       console.log('\nCaptures:');
       if (!captures.length) console.log('  none yet');
@@ -323,7 +329,7 @@ async function shotsCommand(opts) {
       return printCapture({ ...capture, root });
     }
     if (sub === 'suggest') {
-      const result = await screens.suggest(root, { path: opts._[2], name: opts.name, login: opts.login, reason: opts.reason }, opts.as);
+      const result = await screens.suggest(root, { path: opts._[2], name: opts.name, login: opts.login, reason: opts.reason, steps: opts.steps || [], only: opts.only }, opts.as);
       return console.log(result.duplicate ? `${result.path} is already listed or suggested.` : `Suggested ${result.path}`);
     }
     if (sub === 'url') {
@@ -338,10 +344,14 @@ async function shotsCommand(opts) {
           await logins.signIn(tab, login, { here: true });
           finalUrl = await tab.goto(url);
         }
+        if (opts.steps && opts.steps.length) {
+          await browserLib.runSteps(tab, browserLib.cleanSteps(opts.steps));
+          finalUrl = await tab.evaluate('location.href');
+        }
         const dir = path.join(store.storePaths(root).dir, 'screens', 'adhoc');
         await fs.mkdir(dir, { recursive: true });
         const file = path.join(dir, `${new Date().toISOString().replace(/[:.]/g, '-')}.png`);
-        await fs.writeFile(file, await tab.screenshot({ fullPage: true }));
+        await fs.writeFile(file, await tab.screenshot({ fullPage: true, only: opts.only || null }));
         console.log(file);
         if (finalUrl !== url) console.log(`(ended up on ${finalUrl})`);
       } finally {
@@ -353,6 +363,13 @@ async function shotsCommand(opts) {
     return fail(err.message);
   }
   fail(`unknown shots command ${sub}. Run redline --help.`);
+}
+
+function stepsText(p) {
+  const parts = [];
+  if (p.steps && p.steps.length) parts.push(`steps: ${p.steps.join(' → ')}`);
+  if (p.only) parts.push(`only ${p.only}`);
+  return parts.length ? `  (${parts.join('; ')})` : '';
 }
 
 async function loginsCommand(opts) {

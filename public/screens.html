@@ -47,6 +47,9 @@
             <label class="field"><span>Height</span><input name="height" type="number" min="320" max="3840" value="900"></label>
           </div>
           <label class="field" id="sketch-field" hidden><span>Target sketch</span><select name="sketch"></select></label>
+          <label class="field"><span>Steps before the screenshot (optional)</span><textarea name="steps" rows="3" placeholder="click text:New client&#10;wait .modal" spellcheck="false"></textarea></label>
+          <p class="muted small">Write one step per line: <code>click</code>, <code>hover</code> or <code>wait</code> followed by a selector, <code>type &lt;selector&gt; = &lt;text&gt;</code>, <code>press Enter</code> or <code>wait 500</code>. A selector is CSS or <code>text:</code> followed by the visible text.</p>
+          <label class="field"><span>Capture only this element (optional)</span><input name="only" placeholder=".modal" autocomplete="off" spellcheck="false"></label>
           <label class="check"><input type="checkbox" name="fullPage" checked> Capture the full page height</label>
           <div class="draft-actions">
             <span class="grow"></span>

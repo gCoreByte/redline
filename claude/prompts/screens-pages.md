@@ -12,7 +12,13 @@ Find the pages in this app whose look the changes under review affect, and sugge
 
        redline shots suggest /organizations/1/settings --name "Organization settings" --login admin-local --reason "New tabs layout in settings/_tabs.html.erb"
 
-Suggest only pages where the change is visible, at most eight, most important first. Run each `redline` command on its own, not chained with `&&` or `;`.
+6. When the change is only visible after a click, such as a modal, a tab, a dropdown or an expanded row, add the steps that open it with `--step`, one per step, and use `--only` to capture just the modal or element:
+
+       redline shots suggest /projects --name "New project modal" --login admin-local --step "click text:New project" --step "wait .modal" --only ".modal" --reason "New visibility field in projects/_form"
+
+   A step is `click <selector>`, `type <selector> = <text>`, `press Enter|Escape|Tab|ArrowDown|ArrowUp|Space`, `hover <selector>`, `wait <selector>` or `wait <ms>`. A selector is CSS or `text:<visible text>`. Prefer opening a modal from the page it belongs to over its own URL, because a modal's own URL often renders without the page around it. Try the steps first with `redline shots url <full url> --login <id> --step ... --only ...` and read the image it prints, so you only suggest steps that work.
+
+, at most eight, most important first. Run each `redline` command on its own, not chained with `&&` or `;`.
 
 When you're done, reply with a short list of what you suggested and any changed screens you couldn't map to a URL.
 

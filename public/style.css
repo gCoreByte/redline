@@ -901,7 +901,7 @@ mark { background: var(--sel-num); color: inherit; border-radius: 2px; }
 .screens-main { min-width: 0; display: grid; gap: 12px; }
 .stack { display: grid; gap: 8px; }
 .field { display: grid; gap: 3px; font-size: 12.5px; color: var(--muted); min-width: 0; }
-.field input, .field select { font: inherit; font-size: 13px; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 5px 8px; min-width: 0; }
+.field input, .field select, .field textarea { font: inherit; font-size: 13px; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 5px 8px; min-width: 0; }
 .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .row3 { display: grid; grid-template-columns: 1.4fr 0.8fr 0.8fr; gap: 8px; }
 .check { display: flex; gap: 6px; align-items: center; font-size: 13px; }
@@ -910,11 +910,14 @@ mark { background: var(--sel-num); color: inherit; border-radius: 2px; }
 .panel-head h2 { margin: 0; }
 h3.sub { font-size: 12.5px; color: var(--agent); margin: 12px 0 6px; }
 .page-list, .login-list { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 6px; }
-.page-list li, .login-list li { display: grid; gap: 2px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius); }
-.page-list li.muted, .login-list li.muted { border-style: dashed; }
-.page-list.suggestions li { border-color: var(--agent); background: var(--agent-bg); }
+.page-list > li, .login-list > li { display: grid; gap: 2px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius); }
+.page-list > li.muted, .login-list > li.muted { border-style: dashed; }
+.page-list.suggestions > li { border-color: var(--agent); background: var(--agent-bg); }
 .pl-main { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; font-size: 13px; }
 .pl-main code { font-size: 12px; overflow-wrap: anywhere; min-width: 0; }
+.pl-steps { margin: 4px 0 0; padding-left: 20px; font-size: 12px; color: var(--muted); }
+.pl-steps code, .pl-meta code { font-size: 11.5px; overflow-wrap: anywhere; }
+.page-form textarea { font-family: var(--mono); font-size: 12px; line-height: 1.5; resize: vertical; }
 .pl-meta { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .pl-actions { display: flex; gap: 4px; justify-content: flex-end; }
 .page-form { border-top: 1px solid var(--border); padding-top: 10px; }
