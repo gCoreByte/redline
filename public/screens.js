@@ -179,6 +179,7 @@
   }
 
   function renderShots() {
+    closeTip();
     const current = captureById(state.capture);
     if (!current) {
       $('#shots').innerHTML = emptyShots();
@@ -352,6 +353,41 @@
     return el;
   }
 
+  function boxAt(overlay, x, y) {
+    let best = null;
+    for (const el of overlay.querySelectorAll('.shot-box[data-comment]')) {
+      const r = el.getBoundingClientRect();
+      if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
+      const area = r.width * r.height;
+      if (!best || area < best.area) best = { el, area };
+    }
+    return best ? best.el : null;
+  }
+
+  function closeTip() {
+    document.querySelector('.shot-tip')?.remove();
+    document.querySelectorAll('.shot-box.is-active').forEach((el) => el.classList.remove('is-active'));
+  }
+
+  function openTip(box, x, y) {
+    closeTip();
+    const c = (state.data?.comments || []).find((item) => item.id === box.dataset.comment);
+    if (!c) return;
+    const replies = (c.replies || []).length;
+    const tip = fragment(`<div class="shot-tip${c.author !== 'reviewer' ? ' from-agent' : ''}" role="dialog" aria-label="Comment ${esc(box.dataset.label)}">
+      <div class="c-head"><span class="shot-pin">${esc(box.dataset.label)}</span><span class="c-id">#${esc(c.id)}</span>${authorTags(c)}</div>
+      <div class="c-body">${renderText(c.body, c)}</div>
+      ${replies ? `<div class="muted small">${replies} repl${replies === 1 ? 'y' : 'ies'} in the comment list</div>` : ''}
+    </div>`);
+    document.body.append(tip);
+    box.classList.add('is-active');
+    const gap = 12;
+    const { width, height } = tip.getBoundingClientRect();
+    const below = y + gap + height <= innerHeight - 8;
+    tip.style.top = `${Math.max(8, below ? y + gap : y - gap - height)}px`;
+    tip.style.left = `${Math.max(8, Math.min(x - 16, innerWidth - width - 8))}px`;
+  }
+
   function setSlider(card, value) {
     const over = $('.over', card);
     if (over) over.style.clipPath = `inset(0 0 0 ${value}%)`;
@@ -398,6 +434,7 @@
   function bindDrawing() {
     let drag = null;
     document.addEventListener('pointerdown', (e) => {
+      if (!e.target.closest('.shot-tip')) closeTip();
       const overlay = e.target.closest('.shot-overlay');
       if (!overlay || e.button !== 0) return;
       const card = overlay.closest('.shot-card');
@@ -413,7 +450,11 @@
       drag = { overlay, card, shot, start: toImg(e), toImg, el: null };
     });
     document.addEventListener('pointermove', (e) => {
-      if (!drag) return;
+      if (!drag) {
+        const overlay = e.target.closest && e.target.closest('.shot-overlay');
+        if (overlay) overlay.classList.toggle('over-pin', Boolean(boxAt(overlay, e.clientX, e.clientY)));
+        return;
+      }
       const p = drag.toImg(e);
       const r = { x: Math.min(p.x, drag.start.x), y: Math.min(p.y, drag.start.y), w: Math.abs(p.x - drag.start.x), h: Math.abs(p.y - drag.start.y) };
       drag.rect = r;
@@ -431,14 +472,17 @@
       drag.el?.remove();
       drag = null;
     });
-    document.addEventListener('pointerup', () => {
+    document.addEventListener('pointerup', (e) => {
       if (!drag) return;
       const { rect, card } = drag;
       drag = null;
       if (!rect || rect.w < 8 || rect.h < 8) {
         const c = captureById(state.capture);
         const overlay = $('.shot-overlay', card);
-        if (overlay) drawPins(overlay, c, card.dataset.page);
+        if (!overlay) return;
+        drawPins(overlay, c, card.dataset.page);
+        const box = boxAt(overlay, e.clientX, e.clientY);
+        if (box) openTip(box, e.clientX, e.clientY);
         return;
       }
       startDraft(card.dataset.page, { x: Math.round(rect.x), y: Math.round(rect.y), w: Math.round(rect.w), h: Math.round(rect.h) });
@@ -590,10 +634,14 @@
   });
 
   document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && document.querySelector('.shot-tip')) return closeTip();
     if (!e.target.closest('.shot-draft')) return;
     if (e.key === 'Escape') cancelDraft();
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) saveDraft(e.target.closest('.shot-card'));
   });
+
+  document.addEventListener('scroll', closeTip, { capture: true, passive: true });
+  window.addEventListener('resize', closeTip);
 
   document.addEventListener('input', (e) => {
     if (e.target.classList.contains('slider')) setSlider(e.target.closest('.shot-card'), e.target.value);
