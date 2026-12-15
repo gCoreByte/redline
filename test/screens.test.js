@@ -146,6 +146,16 @@ test('pages, suggestions and screenshot comments', async () => {
   await screens.addPage(dir, { path: s.path, name: s.name, suggestion: s.id });
   assert.equal((await screens.readConfig(dir)).suggestions.length, 0);
   assert.match(cli(dir, ['shots']), /settings {2}\/settings/);
+
+  const { dir: fresh } = sandbox();
+  const hosted = await screens.suggest(fresh, { path: 'http://localhost:4040/blog/1', name: 'Blog post' });
+  assert.equal(hosted.baseUrl, 'http://localhost:4040');
+  await assert.rejects(screens.capture(fresh), /app URL/);
+  await screens.saveSettings(fresh, { baseUrl: 'http://localhost:4040' });
+  await assert.rejects(screens.capture(fresh), /waiting for the reviewer/);
+  await screens.saveSettings(fresh, { baseUrl: '' });
+  await screens.addPage(fresh, { path: hosted.path, name: hosted.name, suggestion: hosted.id });
+  assert.equal((await screens.readConfig(fresh)).baseUrl, 'http://localhost:4040');
   cli(dir, ['shots', 'suggest', '/profile', '--name', 'Profile', '--reason', 'Avatar moved']);
   assert.equal((await screens.readConfig(dir)).suggestions[0].by, 'claude');
 
@@ -153,6 +163,22 @@ test('pages, suggestions and screenshot comments', async () => {
   fs.mkdirSync(capDir, { recursive: true });
   fs.writeFileSync(path.join(capDir, 'settings.png'), 'png');
   fs.writeFileSync(path.join(capDir, 'capture.json'), JSON.stringify({ id: 'c1-abcd', n: 1, label: 'Capture 1', source: 'local', shots: [{ page: 'settings', name: 'Settings', url: 'http://localhost:3000/settings', file: 'settings.png', width: 1440, height: 2000 }] }));
+  const capDir2 = path.join(screens.paths(dir).captures, 'c2-ef01');
+  fs.mkdirSync(capDir2, { recursive: true });
+  fs.writeFileSync(path.join(capDir2, 'orders.png'), 'png');
+  fs.writeFileSync(path.join(capDir2, 'capture.json'), JSON.stringify({ id: 'c2-ef01', n: 2, label: 'Retake of Orders', source: 'local', at: '2026-12-15T12:00:00Z', shots: [{ page: 'orders', name: 'Orders', url: 'http://localhost:3000/orders?x=1', file: 'orders.png', width: 1440, height: 900 }] }));
+  const ref = path.join(screens.paths(dir).captures, 'c3-aaaa');
+  fs.mkdirSync(ref, { recursive: true });
+  fs.writeFileSync(path.join(ref, 'capture.json'), JSON.stringify({ id: 'c3-aaaa', n: 3, label: 'Reference', source: 'reference', shots: [{ page: 'settings', name: 'Settings', file: 'settings.png', width: 1440, height: 900 }] }));
+  const { latest } = await screens.state(dir, dir);
+  assert.deepEqual(latest.map((s) => [s.page, s.capture]), [['settings', 'c1-abcd'], ['orders', 'c2-ef01']]);
+  const listing = cli(dir, ['shots', 'latest']);
+  assert.ok(listing.includes(path.join(capDir, 'settings.png')));
+  assert.ok(listing.includes(path.join(capDir2, 'orders.png')));
+  await screens.addPage(dir, { path: '/billing', name: 'Billing' });
+  assert.equal((await screens.state(dir, dir)).latest[2].error, 'Not captured yet.');
+  fs.rmSync(ref, { recursive: true });
+
   cli(dir, ['comment', '--shot', 'c1-abcd/settings@10,20,300,40', '--kind', 'issue', 'Tabs overlap the heading']);
   const md = cli(dir, ['list']);
   assert.match(md, /## Screenshots/);

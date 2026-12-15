@@ -56,10 +56,14 @@ Screenshots (for you and agents)
   redline shots capture [--page <id>]... [--reference] [--label <text>]
       Screenshot the pages (all, or the ones given) and print where each image is. --reference
       captures the reference host (e.g. staging) instead of the app URL. Signs in with each page's login.
+  redline shots latest            Print the newest screenshot of every page, whichever capture took it. After
+      fixing a bug, retake only the affected pages with capture --page, then read the rest from here.
   redline shots suggest <path> [--name <text>] [--login <id>] [--reason <text>] [--step <step>]... [--only <selector>]
-      Suggest a page for the reviewer to add to the page list. Give --step once per step to run before
-      the screenshot, for a modal, a tab or a menu: click <selector>, type <selector> = <text>,
-      press Enter|Escape|Tab|ArrowDown|ArrowUp|Space, hover <selector>, wait <selector> or wait <ms>.
+      Suggest a page for the reviewer to add to the page list. Give a full URL, for example
+      http://localhost:3000/settings, when no app URL is set: adding the page then sets it too.
+      Give --step once per step to run before the screenshot, for a modal, a tab or a menu:
+      click <selector>, type <selector> = <text>, press Enter|Escape|Tab|ArrowDown|ArrowUp|Space,
+      hover <selector>, wait <selector> or wait <ms>.
       A selector is CSS or text:<visible text>. --only <selector> captures just that element.
   redline shots url <url> [--login <id>] [--width 1440] [--height 900] [--step <step>]... [--only <selector>]
       Screenshot any URL, signing in with the login first if the page asks for it. Runs the steps
@@ -340,6 +344,15 @@ async function shotsCommand(opts) {
     if (sub === 'capture') {
       const capture = await screens.capture(root, { reference: opts.reference, label: opts.label, only: opts.pages || null, config: loadConfig() });
       return printCapture({ ...capture, root });
+    }
+    if (sub === 'latest') {
+      const { latest } = await screens.state(root, root);
+      if (!latest.length) return console.log('No pages yet.');
+      for (const shot of latest) {
+        console.log(`  ${shot.page}  ${shot.url}${shot.capture ? `  from ${shot.capture} (${shot.captureLabel}, ${new Date(shot.at).toLocaleString()})` : ''}`);
+        console.log(shot.error ? `    ${shot.capture ? 'failed: ' : ''}${shot.error}` : `    ${screens.imageFile(root, shot.capture, shot.page)}  (${shot.width}×${shot.height})`);
+      }
+      return;
     }
     if (sub === 'suggest') {
       const result = await screens.suggest(root, { path: opts._[2], name: opts.name, login: opts.login, reason: opts.reason, steps: opts.steps || [], only: opts.only }, opts.as);

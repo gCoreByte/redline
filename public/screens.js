@@ -17,10 +17,14 @@
   };
 
   const SKETCH = '__sketch';
+  const LATEST = '__latest';
   const captures = () => state.data?.captures || [];
+  const hasLocal = () => captures().some((c) => c.source !== 'reference');
+  const latestCapture = () => ({ id: LATEST, label: 'Latest of each page', latest: true, shots: state.data?.latest || [] });
   const pageById = (id) => state.data?.config.pages.find((p) => p.id === id) || null;
   const hasSketches = () => Boolean(state.data?.sketches) && state.data.config.pages.some((p) => p.sketch);
-  const captureById = (id) => captures().find((c) => c.id === id) || null;
+  const captureById = (id) => (id === LATEST ? (hasLocal() ? latestCapture() : null) : captures().find((c) => c.id === id) || null);
+  const capOf = (current, shot) => shot.capture || current.id;
   const loginName = (id) => state.data?.logins.find((l) => l.id === id)?.name || id;
 
   async function image(captureId, page) {
@@ -35,8 +39,8 @@
 
   async function load() {
     state.data = await api('GET', '/api/screens');
-    const ids = captures().map((c) => c.id);
-    if (!ids.includes(state.capture)) state.capture = [...captures()].reverse().find((c) => c.source === 'local')?.id || ids[ids.length - 1] || null;
+    const ids = [...captures().map((c) => c.id), ...(hasLocal() ? [LATEST] : [])];
+    if (!ids.includes(state.capture)) state.capture = hasLocal() ? LATEST : ids[ids.length - 1] || null;
     if (state.compare && state.compare !== SKETCH && !ids.includes(state.compare)) state.compare = null;
     if (state.compare === SKETCH && !hasSketches()) state.compare = null;
     if (state.compare === null) state.compare = defaultCompare();
@@ -48,6 +52,7 @@
     if (!current) return '';
     const reference = [...captures()].reverse().find((c) => c.source === 'reference');
     if (reference && reference.id !== current.id) return reference.id;
+    if (current.latest) return '';
     const first = captures().find((c) => c.source === 'local');
     if (first && first.id !== current.id) return first.id;
     return hasSketches() ? SKETCH : '';
@@ -106,6 +111,7 @@
         ${s.by ? `<div class="pl-meta">Suggested by ${esc(window.Redline.authorLabel(s.by))}</div>` : ''}
         ${s.reason ? `<div class="pl-meta">${esc(s.reason)}</div>` : ''}
         ${s.login ? `<div class="pl-meta">Login: ${esc(loginName(s.login))}</div>` : ''}
+        ${s.baseUrl && !state.data.config.baseUrl ? `<div class="pl-meta">Adding it sets the app URL to <code>${esc(s.baseUrl)}</code>.</div>` : ''}
         ${stepsHtml(s)}${s.only ? `<div class="pl-meta">Only <code>${esc(s.only)}</code></div>` : ''}
         <div class="pl-actions"><button class="primary sm" data-act="accept">Add</button><button class="ghost sm" data-act="dismiss">Dismiss</button></div>
       </li>`).join('')}</ul>` : '';
@@ -121,6 +127,7 @@
   }
 
   function captureLabel(c) {
+    if (c.latest) return c.label;
     return `${c.label} · ${new Date(c.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${c.source === 'reference' ? ' · reference' : ''}`;
   }
 
@@ -131,7 +138,7 @@
     $('#btn-capture').textContent = running ? 'Capturing…' : 'Capture pages';
     $('#btn-capture-ref').hidden = !state.data.config.referenceUrl;
     $('#btn-capture-ref').disabled = state.busy || Boolean(running);
-    $('#sel-capture').innerHTML = list.length ? [...list].reverse().map((c) => `<option value="${esc(c.id)}"${c.id === state.capture ? ' selected' : ''}>${esc(captureLabel(c))}</option>`).join('') : '<option value="">No captures yet</option>';
+    $('#sel-capture').innerHTML = list.length ? [...(hasLocal() ? [latestCapture()] : []), ...[...list].reverse()].map((c) => `<option value="${esc(c.id)}"${c.id === state.capture ? ' selected' : ''}>${esc(captureLabel(c))}</option>`).join('') : '<option value="">No captures yet</option>';
     $('#sel-compare').innerHTML = ['<option value="">Nothing</option>',
       ...(hasSketches() ? [`<option value="${SKETCH}"${state.compare === SKETCH ? ' selected' : ''}>Target sketches</option>`] : []),
       ...[...list].reverse().filter((c) => c.id !== state.capture)
@@ -142,7 +149,7 @@
       state.mode = 'side';
       $('#seg-mode').querySelector('input[value=side]').checked = true;
     }
-    $('#btn-delete-capture').hidden = !state.capture;
+    $('#btn-delete-capture').hidden = !state.capture || state.capture === LATEST;
     $('#btn-look').disabled = !list.length;
   }
 
@@ -150,9 +157,9 @@
     return (state.data.comments || []).filter((c) => c.shot.page === page);
   }
 
-  function commentHtml(c, n) {
+  function commentHtml(c, n, captureId) {
     const resolved = c.status === 'resolved';
-    const other = c.shot.capture !== state.capture ? `<span class="tag" title="Left on ${esc(c.shot.captureLabel || c.shot.capture)}">${esc(c.shot.captureLabel || c.shot.capture)}</span>` : '';
+    const other = c.shot.capture !== captureId ? `<span class="tag" title="Left on ${esc(c.shot.captureLabel || c.shot.capture)}">${esc(c.shot.captureLabel || c.shot.capture)}</span>` : '';
     return `<div class="comment${resolved ? ' is-resolved' : ''}${c.author !== 'reviewer' ? ' from-agent' : ''}" data-id="${esc(c.id)}">
       <div class="c-head">
         ${n ? `<span class="shot-pin">${n}</span>` : ''}
@@ -187,7 +194,10 @@
     }
     const sketchMode = state.compare === SKETCH;
     const compare = sketchMode ? null : captureById(state.compare);
+    const running = Boolean(state.busy || state.data.running);
     const cards = current.shots.map((shot) => {
+      const capId = capOf(current, shot);
+      const own = captureById(capId);
       const sketch = sketchMode ? pageById(shot.page)?.sketch : null;
       const info = sketch ? state.data.sketchInfo[sketch.id] : null;
       const before = sketchMode
@@ -196,7 +206,7 @@
       const beforeLabel = before && before.isSketch ? `<a href="${esc(before.url)}" target="_blank" rel="noreferrer">${esc(before.label)}</a>` : compare ? esc(captureLabel(compare)) : '';
       const beforeImg = before && before.isSketch ? `<img alt="" class="sketch-img" src="${esc(before.src)}">` : before ? `<img alt="" data-cap="${esc(compare.id)}" data-page="${esc(shot.page)}">` : '';
       const mine = shotComments(shot.page);
-      const pinned = mine.filter((c) => c.shot.capture === current.id && c.shot.rect && c.status !== 'resolved');
+      const pinned = mine.filter((c) => c.shot.capture === capId && c.shot.rect && c.status !== 'resolved');
       let body;
       if (shot.error) {
         body = `<div class="shot-error">${esc(shot.error)}</div>`;
@@ -206,7 +216,7 @@
       } else if (state.mode === 'side') {
         body = `<div class="shot-pair">
           <figure><figcaption><span>${beforeLabel}</span>${before.isSketch ? '' : shotButtons(compare.id, shot.page)}</figcaption><div class="shot-frame${before.isSketch ? ' is-sketch' : ''}" data-role="before">${beforeImg}</div></figure>
-          <figure><figcaption>${esc(captureLabel(current))}</figcaption><div class="shot-frame" data-role="current">${frameHtml()}</div></figure>
+          <figure><figcaption>${esc(captureLabel(own || current))}</figcaption><div class="shot-frame" data-role="current">${frameHtml()}</div></figure>
         </div>`;
       } else {
         body = `<div class="shot-stack mode-${state.mode}">
@@ -221,15 +231,17 @@
           <a class="dim small" href="${esc(shot.finalUrl || shot.url)}" target="_blank" rel="noreferrer">${esc(shot.url)}</a>
           ${shot.finalUrl && shot.finalUrl !== shot.url ? `<span class="tag warn" title="Ended up on ${esc(shot.finalUrl)}">Redirected</span>` : ''}
           ${shot.login ? `<span class="tag">${esc(loginName(shot.login))}</span>` : ''}
+          ${current.latest && own ? `<span class="tag" title="Taken ${esc(new Date(own.at).toLocaleString())}">${esc(captureLabel(own))}</span>` : ''}
           <span class="grow"></span>
-          ${shot.file ? `${shotButtons(current.id, shot.page)}<button class="ghost sm" data-act="whole">Comment on the page</button>` : ''}
+          ${shot.file ? `${shotButtons(capId, shot.page)}<button class="ghost sm" data-act="whole">Comment on the page</button>` : ''}
+          ${pageById(shot.page) ? `<button class="ghost sm" data-act="retake"${running ? ' disabled' : ''}>Retake</button>` : ''}
         </div>
         ${body}
         <div class="shot-draft"></div>
-        <div class="shot-comments">${mine.map((c) => commentHtml(c, pinned.indexOf(c) + 1)).join('')}</div>
+        <div class="shot-comments">${mine.map((c) => commentHtml(c, pinned.indexOf(c) + 1, capId)).join('')}</div>
       </section>`;
     });
-    $('#shots').innerHTML = cards.join('') || '<div class="empty">This capture has no pages.</div>';
+    $('#shots').innerHTML = cards.join('') || `<div class="empty">${current.latest ? 'Add a page in the Pages panel.' : 'This capture has no pages.'}</div>`;
     hydrate(current);
   }
 
@@ -320,8 +332,9 @@
   async function hydrate(current) {
     for (const card of document.querySelectorAll('.shot-card')) {
       const page = card.dataset.page;
+      const shot = current.shots.find((s) => s.page === page);
       const img = $('img.current', card);
-      if (img) img.src = (await image(current.id, page)) || '';
+      if (img && shot) img.src = (await image(capOf(current, shot), page)) || '';
       for (const other of card.querySelectorAll('img[data-cap]')) other.src = (await image(other.dataset.cap, other.dataset.page)) || '';
       const overlay = $('.shot-overlay', card);
       if (overlay) drawPins(overlay, current, page);
@@ -335,7 +348,7 @@
     const shot = current.shots.find((s) => s.page === page);
     overlay.innerHTML = '';
     if (!shot || !shot.width) return;
-    const pins = shotComments(page).filter((c) => c.shot.capture === current.id && c.shot.rect && c.status !== 'resolved');
+    const pins = shotComments(page).filter((c) => c.shot.capture === capOf(current, shot) && c.shot.rect && c.status !== 'resolved');
     pins.forEach((c, i) => placeBox(overlay, shot, c.shot.rect, `shot-box${c.author !== 'reviewer' ? ' from-agent' : ''}`, String(i + 1), c.id));
     if (state.draft && state.draft.page === page && state.draft.rect) placeBox(overlay, shot, state.draft.rect, 'shot-box is-draft', '');
   }
@@ -422,7 +435,10 @@
     const text = $('.shot-draft textarea', card).value.trim();
     if (!text) return toast('Write a comment first.');
     try {
-      await api('POST', '/api/comments', { body: text, shot: { capture: state.capture, page: state.draft.page, rect: state.draft.rect } });
+      const current = captureById(state.capture);
+      const shot = current?.shots.find((s) => s.page === state.draft.page);
+      if (!shot) return toast('That screenshot is no longer available.');
+      await api('POST', '/api/comments', { body: text, shot: { capture: capOf(current, shot), page: state.draft.page, rect: state.draft.rect } });
       state.draft = null;
       await load();
       toast('Comment saved.');
@@ -489,13 +505,14 @@
     });
   }
 
-  async function capture(reference) {
+  async function capture(reference, only) {
     state.busy = true;
     renderToolbar();
-    toast(reference ? 'Capturing the reference host…' : 'Capturing pages…', 60000);
+    renderShots();
+    toast(reference ? 'Capturing the reference host…' : only ? 'Retaking the page…' : 'Capturing pages…', 60000);
     try {
-      const result = await api('POST', '/api/screens/capture', { reference });
-      state.capture = reference ? state.capture || result.id : result.id;
+      const result = await api('POST', '/api/screens/capture', { reference, only: only || null, label: only ? `Retake of ${only.map((id) => pageById(id)?.name || id).join(', ')}` : undefined });
+      state.capture = reference ? state.capture || result.id : only ? LATEST : result.id;
       state.compare = null;
       const failed = result.shots.filter((s) => s.error).length;
       toast(failed ? `Captured ${result.shots.length - failed} of ${result.shots.length} pages. Check the failed ones below.` : `Captured ${result.shots.length} page${result.shots.length === 1 ? '' : 's'}.`);
@@ -603,6 +620,7 @@
       if (act === 'shot-fullscreen') return openViewer(t.dataset.cap, t.dataset.page);
       if (act === 'shot-download') return downloadShot(t.dataset.cap, t.dataset.page);
       if (act === 'whole') return startDraft(card.dataset.page, null);
+      if (act === 'retake') return capture(false, [card.dataset.page]);
       if (act === 'draft-cancel') return cancelDraft();
       if (act === 'draft-save') return saveDraft(card);
       if (act === 'resolve' || act === 'reopen') {

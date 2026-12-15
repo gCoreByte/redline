@@ -4,9 +4,9 @@ description: Look at redline's screenshots and flag visual problems
 
 Look at the screenshots redline captured of the changed pages and flag visual problems for the reviewer as redline comments. Don't edit any files.
 
-1. Run `redline shots` to see the pages and captures. Each capture lists its images with their sizes.
+1. Run `redline shots` to see the pages, captures and target sketches.
 2. Run `redline diff` so you know what the change was meant to do.
-3. Open each image of the newest capture with your Read tool. If there is an earlier capture or a reference capture of the same page, open that too and compare them. If a page has a target sketch, read it with the imagination tool `read_sketch` and flag where the page doesn't match what the sketch asks for. The sketch is rough on purpose: compare layout, content and order, not exact styling.
+3. Run `redline shots latest` to get the newest screenshot of each page, which can come from different captures, and open each image with your Read tool. If there is an earlier capture or a reference capture of the same page, open that too and compare them. If a page has a target sketch, read it with the imagination tool `read_sketch` and flag where the page doesn't match what the sketch asks for. The sketch is rough on purpose: compare layout, content and order, not exact styling.
 4. Flag each problem on the image, on the region it's about, with its own command. The region is `@x,y,w,h` in pixels from the image's top-left corner:
 
        redline comment --shot c3-1a2b/settings@120,340,600,80 --kind issue 'The tab labels overlap the heading at this width.'
