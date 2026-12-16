@@ -1,6 +1,8 @@
 'use strict';
 
 process.env.REDLINE_HOME = require('node:fs').mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'redline-home-'));
+process.env.REDLINE_SECRETS = 'keychain';
+process.env.REDLINE_SECURITY_BIN = require('node:path').join(__dirname, 'fixtures', 'fake-security.js');
 
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
@@ -124,6 +126,7 @@ test('logins never expose passwords and are stored privately', async () => {
   assert.equal(login.hasPassword, true);
   const file = path.join(process.env.REDLINE_HOME, 'logins.json');
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /secret-value/);
   assert.equal((await logins.list({ project: '/Users/x/dev/shop-api' })).length, 1);
   assert.equal((await logins.list({ project: '/Users/x/dev/blog' })).length, 0);
   const updated = await logins.update('admin-local', { username: 'bot2', password: '' });
@@ -131,6 +134,25 @@ test('logins never expose passwords and are stored privately', async () => {
   assert.equal((await logins.get('admin-local')).password, 'secret-value');
   await assert.rejects(logins.create({ name: 'x', url: 'ftp://nope', username: 'a', password: 'b' }), /http/);
   await logins.remove('admin-local');
+  assert.doesNotMatch(fs.readFileSync(path.join(process.env.REDLINE_HOME, 'fake-keychain.json'), 'utf8'), /secret-value/);
+});
+
+test('logins move plaintext passwords and one-time code secrets into the Keychain', async () => {
+  const file = path.join(process.env.REDLINE_HOME, 'logins.json');
+  const before = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')).logins : [];
+  const old = { id: 'old-plain', name: 'Old plain', url: 'http://localhost:4000/login', username: 'bot', password: 'plain-pw', otpSecret: 'JBSWY3DPEHPK3PXP' };
+  fs.writeFileSync(file, JSON.stringify({ logins: [...before, old] }), { mode: 0o600 });
+  const listed = (await logins.list()).find((l) => l.id === 'old-plain');
+  assert.equal(listed.hasPassword, true);
+  assert.equal(listed.hasOtp, true);
+  assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /plain-pw|JBSWY3DPEHPK3PXP/);
+  const full = await logins.get('old-plain');
+  assert.equal(full.password, 'plain-pw');
+  assert.equal(full.otpSecret, 'JBSWY3DPEHPK3PXP');
+  assert.equal((await logins.update('old-plain', { clearOtp: true })).hasOtp, false);
+  assert.equal((await logins.get('old-plain')).otpSecret, undefined);
+  await logins.remove('old-plain');
+  await assert.rejects(logins.get('old-plain'), /No login/);
 });
 
 test('pages, suggestions and screenshot comments', async () => {

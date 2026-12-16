@@ -39,6 +39,15 @@ npm link
 
 To remove it later, run `npm unlink -g redline`. If `npm link` can't write to npm's global folder, add redline's `bin` folder to your `PATH` instead.
 
+If you use a version manager such as mise or asdf, `npm link` installs redline into one Node version only, and repositories that pin another version won't find it. Put a small launcher on your `PATH` instead, pinned to a Node version that redline supports:
+
+```sh
+#!/bin/sh
+exec "$HOME/.local/share/mise/installs/node/22/bin/node" "$HOME/redline/bin/redline" "$@"
+```
+
+Save it as `~/.local/bin/redline` and run `chmod +x ~/.local/bin/redline`.
+
 For zsh, add this line to `~/.zshrc`, and for bash to `~/.bashrc`:
 
 ```bash
@@ -137,7 +146,7 @@ When a change affects how pages look, click **Screens** in the top bar. redline 
 2. **Add logins** for pages that need someone signed in: a name, the sign-in page URL, a username and a password. Give a login a project to offer it only in that repository. redline finds the sign-in form by itself.
    - **Sign-in steps:** when the sign-in is spread over several screens, write the steps yourself, for example `type #email = {username}`, `click text:Next`, `type #password = {password}`, `press Enter`.
    - **One-time codes:** when the sign-in asks for a code from an authenticator app, enter the key or `otpauth://` link from the app's setup page. redline fills the code field after the password, and you can write `{otp}` in the steps.
-   - Logins are stored in `~/.redline/logins.json`, which only you can read. Agents see a login's id and username, never its password or code secret.
+   - On macOS, passwords and code secrets are stored in your login Keychain, and `~/.redline/logins.json` keeps only the rest. Elsewhere, and in Docker, they stay in `logins.json`, which only you can read. Logins saved by an older redline move to the Keychain the next time redline reads them. Agents see a login's id and username, never its password or code secret.
 3. **Add pages:** a path, a name, a login and a window size. Click **Suggest with Claude** to have Claude work out which pages the diff changes.
    - **Steps before the screenshot** open a modal, a tab or a menu first: `click text:New project`, `wait .modal`, `type #name = Acme`, `press Enter`, `hover .menu` or `wait 500`. A selector is CSS or `text:` followed by the visible text.
    - **Capture only this element** takes a selector, such as `.modal`, and captures just that element.
@@ -218,7 +227,7 @@ Environment variables:
 | `repos/<name>-<hash>/REVIEW.md` | The same comments as Markdown |
 | `repos/<name>-<hash>/rounds/` | File snapshots for review rounds |
 | `repos/<name>-<hash>/screens/` | Pages and captures |
-| `logins.json` | Logins for screenshots (readable only by you) |
+| `logins.json` | Logins for screenshots, without their passwords on macOS (readable only by you) |
 | `browser/` | Chrome profiles for screenshots |
 | `sets/` | Review sets |
 | `hub.json`, `hub.log` | The running hub's address, token and log |

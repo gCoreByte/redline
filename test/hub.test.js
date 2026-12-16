@@ -44,3 +44,23 @@ test('only local Host headers are accepted', () => {
   assert.ok(!isLocalHost('127.0.0.1.evil.example'));
   assert.ok(!isLocalHost(undefined));
 });
+
+test('hub registers repositories only through the token-protected API', async () => {
+  const { createServer } = require('../lib/server');
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'redline-hub-')));
+  const outside = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'redline-outside-')));
+  repo(outside);
+  const app = createServer({ mode: 'hub', roots: [root], context: 3, config: { claude: { bin: 'claude', allowedTools: [] } }, claudeEnabled: false });
+  const { url } = await app.listen({ port: 0, host: '127.0.0.1' });
+  try {
+    const open = await fetch(`${url}open?path=${encodeURIComponent(outside)}`, { redirect: 'manual' });
+    assert.equal(open.status, 404);
+    const api = await fetch(`${url}api/hub/open`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: outside }) });
+    assert.equal(api.status, 403);
+    const repos = await (await fetch(`${url}api/ping`)).json();
+    assert.deepEqual(repos.roots, [root]);
+    assert.equal(fs.existsSync(path.join(process.env.REDLINE_HOME, 'hub-extras.json')), false);
+  } finally {
+    app.server.close();
+  }
+});
