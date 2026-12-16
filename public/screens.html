@@ -6,6 +6,7 @@
   <meta name="redline-token" content="__REDLINE_TOKEN__">
   <meta name="redline-base" content="__REDLINE_BASE__">
   <meta name="redline-features" content="__REDLINE_FEATURES__">
+  <meta name="redline-agent" content="__REDLINE_AGENT__">
   <title>redline · screens</title>
   <link rel="stylesheet" href="/style.css">
   <script src="/common.js" defer></script>
@@ -32,7 +33,7 @@
       </section>
 
       <section class="panel">
-        <div class="panel-head"><h2>Pages</h2><span class="grow"></span><button class="ghost sm" id="btn-suggest" data-feature="claude">Suggest with Claude</button></div>
+        <div class="panel-head"><h2>Pages</h2><span class="grow"></span><button class="ghost sm" id="btn-suggest" data-feature="agent">Suggest with __AGENT_NAME__</button></div>
         <ul class="page-list" id="page-list"></ul>
         <div id="suggestions"></div>
         <form id="page-form" class="stack page-form">
@@ -95,9 +96,9 @@
         </form>
       </section>
 
-      <section class="panel" id="claude-box" hidden>
-        <div class="panel-head"><h2>Claude</h2><span class="claude-status" id="claude-status"></span><span class="grow"></span><button class="ghost sm" id="claude-stop" hidden>Stop</button></div>
-        <ol class="claude-log" id="claude-log"></ol>
+      <section class="panel" id="agent-box" hidden>
+        <div class="panel-head"><h2>__AGENT_NAME__</h2><span class="agent-status" id="agent-status"></span><span class="grow"></span><button class="ghost sm" id="agent-stop" hidden>Stop</button></div>
+        <ol class="agent-log" id="agent-log"></ol>
       </section>
     </aside>
 
@@ -113,7 +114,7 @@
           <label id="mode-diff"><input type="radio" name="mode" value="diff"><span>Difference</span></label>
         </fieldset>
         <span class="grow"></span>
-        <button class="ghost" id="btn-look" data-feature="claude">Look with Claude</button>
+        <button class="ghost" id="btn-look" data-feature="agent">Look with __AGENT_NAME__</button>
         <button class="ghost danger" id="btn-delete-capture" title="Delete the capture you're looking at">Delete capture</button>
       </div>
       <div id="shots"><div class="empty">Loading…</div></div>

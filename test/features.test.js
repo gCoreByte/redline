@@ -135,7 +135,7 @@ test('Claude can flag lines, removed lines, files and the whole change with redl
   assert.match(md, /### \[\w{4}\] `a\.rb:2` · line 2 · issue flagged by Claude/);
   assert.match(md, /line 2 \(old, removed\) · question flagged by Claude/);
   assert.match(md, /general · issue flagged by bot/);
-  assert.match(md, /came from an earlier Claude review/);
+  assert.match(md, /Comments "flagged by Claude" or "flagged by bot" came from an earlier review by that agent/);
 });
 
 test('the review history summary only covers the reviewer\'s own comments', () => {
@@ -164,7 +164,7 @@ test('unchanged files with comments or added by the reviewer show as file cards'
   cli(dir, ['comment', 'big.rb:22', 'This too.']);
 
   const { createRepoApp } = require('../lib/repo-app');
-  const app = createRepoApp({ root: dir, context: 3, config: { claude: {} }, claudeEnabled: false });
+  const app = createRepoApp({ root: dir, context: 3, config: { claude: {} } });
   const call = async (method, apiPath, body) => {
     let out = null;
     const req = Object.assign(require('node:stream').Readable.from(body ? [Buffer.from(JSON.stringify(body))] : []), { method });
@@ -202,7 +202,7 @@ test('redline leaves no trace inside the repository', async () => {
     index: fs.statSync(path.join(dir, '.git', 'index')).mtimeMs,
   };
   const { createRepoApp } = require('../lib/repo-app');
-  const app = createRepoApp({ root: dir, context: 3, config: { claude: {} }, claudeEnabled: false });
+  const app = createRepoApp({ root: dir, context: 3, config: { claude: {} } });
   await app.initForCli({ mode: 'worktree', ref: null });
   await app.core.createRound({ label: 'x' });
   const data = await store.load(dir);

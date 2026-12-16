@@ -6,6 +6,7 @@
   <meta name="redline-token" content="__REDLINE_TOKEN__">
   <meta name="redline-base" content="__REDLINE_BASE__">
   <meta name="redline-features" content="__REDLINE_FEATURES__">
+  <meta name="redline-agent" content="__REDLINE_AGENT__">
   <title>redline · history</title>
   <link rel="stylesheet" href="/style.css">
   <script src="/common.js" defer></script>
@@ -30,11 +31,11 @@
       <aside class="panel patterns">
         <h2>Recurring feedback</h2>
         <div class="patterns-body" id="p-body"></div>
-        <ol class="claude-log" id="p-log"></ol>
+        <ol class="agent-log" id="p-log"></ol>
         <div class="draft-actions">
           <span class="hint" id="p-hint"></span>
           <span class="grow"></span>
-          <button class="primary" id="p-run" data-feature="claude">Summarize with Claude</button>
+          <button class="primary" id="p-run" data-feature="agent">Summarize with __AGENT_NAME__</button>
         </div>
       </aside>
     </div>

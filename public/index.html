@@ -6,6 +6,7 @@
   <meta name="redline-token" content="__REDLINE_TOKEN__">
   <meta name="redline-base" content="__REDLINE_BASE__">
   <meta name="redline-features" content="__REDLINE_FEATURES__">
+  <meta name="redline-agent" content="__REDLINE_AGENT__">
   <title>redline</title>
   <link rel="stylesheet" href="/style.css">
   <script src="/common.js" defer></script>
@@ -25,16 +26,16 @@
       <button class="ghost sm" data-act="next-comment" title="Go to the next open comment (N)" aria-label="Next open comment">↓</button>
     </div>
     <a class="ghost-link" id="screens-link" href="screens" data-feature="screens">Screens</a>
-    <button class="primary" id="btn-claude" data-feature="claude">Send to Claude</button>
+    <button class="primary" id="btn-agent" data-feature="agent">Send to __AGENT_NAME__</button>
     <div class="menu-wrap">
       <button class="ghost icon-btn" id="btn-menu" aria-haspopup="true" aria-expanded="false" title="More actions">⋯</button>
       <div class="menu" id="menu" hidden>
         <button data-menu="general">General comment</button>
         <button data-menu="pin">Add an unchanged file</button>
         <button data-menu="sketch" data-feature="sketches">Attach a sketch</button>
-        <button data-menu="claude-review" data-feature="claude">Review with Claude</button>
-        <button data-menu="copy">Copy prompt for Claude</button>
-        <button data-menu="copy-review">Copy review prompt for Claude</button>
+        <button data-menu="agent-review" data-feature="agent">Review with __AGENT_NAME__</button>
+        <button data-menu="copy">Copy prompt for your agent</button>
+        <button data-menu="copy-review">Copy review prompt for your agent</button>
         <button data-menu="round">Start a new review round</button>
         <hr>
         <button data-menu="clear">Clear resolved comments</button>
@@ -80,7 +81,7 @@
 
   <div class="popover" id="sketch-pop" hidden>
     <h3>Attach a sketch</h3>
-    <p class="muted pop-help">Attach a sketch from imagination to show what the result should look like. Claude reads attached sketches when you send the review to it.</p>
+    <p class="muted pop-help">Attach a sketch from imagination to show what the result should look like. Your agent reads attached sketches when you send the review to it.</p>
     <label class="opt">
       <input type="radio" name="sketch-src" value="new" checked>
       <span><b>Draw a new sketch</b><input id="sketch-title" class="pop-field" placeholder="Sketch title" autocomplete="off" spellcheck="false"></span>
@@ -116,35 +117,33 @@
     </div>
   </div>
 
-  <aside class="drawer" id="claude-panel" hidden aria-label="Claude Code">
+  <aside class="drawer" id="agent-panel" hidden aria-label="__AGENT_NAME__">
     <header class="drawer-head">
-      <h2>Claude Code</h2>
-      <span class="claude-status" id="claude-status"></span>
+      <h2>__AGENT_NAME__</h2>
+      <span class="agent-status" id="agent-status"></span>
       <span class="grow"></span>
-      <button class="ghost sm" id="claude-close" aria-label="Close panel">✕</button>
+      <button class="ghost sm" id="agent-close" aria-label="Close panel">✕</button>
     </header>
     <div class="drawer-body">
-      <div id="claude-form">
-        <fieldset class="seg" id="claude-task" aria-label="Task">
-          <label><input type="radio" name="claude-task" value="review" checked><span>Fix my comments</span></label>
-          <label><input type="radio" name="claude-task" value="audit"><span>Review the changes</span></label>
-          <label data-feature="sketches"><input type="radio" name="claude-task" value="sketch"><span>Build the sketches</span></label>
+      <div id="agent-form">
+        <fieldset class="seg" id="agent-task" aria-label="Task">
+          <label><input type="radio" name="agent-task" value="review" checked><span>Fix my comments</span></label>
+          <label><input type="radio" name="agent-task" value="audit"><span>Review the changes</span></label>
+          <label data-feature="sketches"><input type="radio" name="agent-task" value="sketch"><span>Build the sketches</span></label>
         </fieldset>
-        <fieldset class="seg" id="claude-mode" aria-label="Permissions">
-          <label><input type="radio" name="claude-mode" value="acceptEdits"><span>Ask me</span></label>
-          <label><input type="radio" name="claude-mode" value="auto"><span>Auto mode</span></label>
+        <fieldset class="seg" id="agent-mode" aria-label="Permissions">
         </fieldset>
-        <p class="muted" id="claude-mode-help"></p>
-        <textarea id="claude-instructions" rows="3" placeholder="Extra instructions (optional), e.g. Run the specs for anything you touch."></textarea>
+        <p class="muted" id="agent-mode-help"></p>
+        <textarea id="agent-instructions" rows="3" placeholder="Extra instructions (optional), e.g. Run the specs for anything you touch."></textarea>
         <div class="draft-actions">
-          <span class="hint" id="claude-hint"></span>
+          <span class="hint" id="agent-hint"></span>
           <span class="grow"></span>
-          <button class="primary" id="claude-start">Start</button>
+          <button class="primary" id="agent-start">Start</button>
         </div>
       </div>
-      <div class="perm-list" id="claude-perms"></div>
-      <ol class="claude-log" id="claude-log"></ol>
-      <div class="drawer-actions" id="claude-actions"></div>
+      <div class="perm-list" id="agent-perms"></div>
+      <ol class="agent-log" id="agent-log"></ol>
+      <div class="drawer-actions" id="agent-actions"></div>
     </div>
   </aside>
 

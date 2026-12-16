@@ -1,7 +1,7 @@
 'use strict';
 
 (() => {
-  const { BASE, FEATURES, api, esc, renderText, ago, fragment, toast, claudeLogHtml, authorTags } = window.Redline;
+  const { BASE, FEATURES, AGENT_NAME, api, esc, renderText, ago, fragment, toast, agentLogHtml, authorTags } = window.Redline;
   const TOKEN = document.querySelector('meta[name="redline-token"]').content;
   const $ = (sel, root = document) => root.querySelector(sel);
   const POLL_MS = 3000;
@@ -66,7 +66,7 @@
     renderLogins();
     renderToolbar();
     renderShots();
-    renderClaude();
+    renderAgent();
   }
 
   function loginOptions(selected, placeholder) {
@@ -181,7 +181,7 @@
   function emptyShots() {
     const { config } = state.data;
     if (!config.baseUrl) return '<div class="empty">Enter your app\'s URL in the App panel.</div>';
-    if (!config.pages.length) return '<div class="empty">Add a page in the Pages panel, or click Suggest with Claude.</div>';
+    if (!config.pages.length) return `<div class="empty">Add a page in the Pages panel${FEATURES.has('agent') ? `, or click Suggest with ${esc(AGENT_NAME)}` : ''}.</div>`;
     return '<div class="empty">Click Capture pages to take the first screenshots.</div>';
   }
 
@@ -576,35 +576,35 @@
     form.name.focus();
   }
 
-  let claudeTimer = null;
-  function renderClaude() {
-    const run = state.data.claude;
-    const box = $('#claude-box');
+  let agentTimer = null;
+  function renderAgent() {
+    const run = state.data.agent;
+    const box = $('#agent-box');
     if (!run || run.status === 'idle' || run.status === 'disabled' || !['pages', 'look'].includes(run.kind)) {
       box.hidden = true;
       return;
     }
     box.hidden = false;
-    $('#claude-status').textContent = run.running ? 'Working…' : run.status === 'done' ? 'Done' : run.status;
-    $('#claude-stop').hidden = !run.running;
-    $('#claude-log').innerHTML = claudeLogHtml(run.log.slice(-40));
-    clearTimeout(claudeTimer);
-    if (run.running) claudeTimer = setTimeout(pollClaude, 1500);
+    $('#agent-status').textContent = run.running ? 'Working…' : run.status === 'done' ? 'Done' : run.status;
+    $('#agent-stop').hidden = !run.running;
+    $('#agent-log').innerHTML = agentLogHtml(run.log.slice(-40));
+    clearTimeout(agentTimer);
+    if (run.running) agentTimer = setTimeout(pollAgent, 1500);
   }
 
-  async function pollClaude() {
-    const run = await api('GET', '/api/claude').catch(() => null);
+  async function pollAgent() {
+    const run = await api('GET', '/api/agent').catch(() => null);
     if (!run) return;
-    const finished = state.data.claude?.running && !run.running;
-    state.data.claude = run;
+    const finished = state.data.agent?.running && !run.running;
+    state.data.agent = run;
     if (finished) await load();
-    else renderClaude();
+    else renderAgent();
   }
 
-  async function startClaude(kind) {
+  async function startAgent(kind) {
     try {
-      state.data.claude = await api('POST', '/api/claude/start', { kind });
-      renderClaude();
+      state.data.agent = await api('POST', '/api/agent/start', { kind });
+      renderAgent();
     } catch (err) {
       toast(err.message, 5000);
     }
@@ -725,11 +725,11 @@
 
   $('#btn-capture').addEventListener('click', () => capture(false));
   $('#btn-capture-ref').addEventListener('click', () => capture(true));
-  $('#btn-suggest').addEventListener('click', () => startClaude('pages'));
-  $('#btn-look').addEventListener('click', () => startClaude('look'));
-  $('#claude-stop').addEventListener('click', async () => {
-    state.data.claude = await api('POST', '/api/claude/stop');
-    renderClaude();
+  $('#btn-suggest').addEventListener('click', () => startAgent('pages'));
+  $('#btn-look').addEventListener('click', () => startAgent('look'));
+  $('#agent-stop').addEventListener('click', async () => {
+    state.data.agent = await api('POST', '/api/agent/stop');
+    renderAgent();
   });
   $('#btn-delete-capture').addEventListener('click', async () => {
     if (!window.confirm('Delete this capture and its screenshots?')) return;

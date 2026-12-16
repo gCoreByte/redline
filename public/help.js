@@ -41,6 +41,9 @@
       <h2>Tell Claude about redline</h2>
       <p>To have Claude check redline without a slash command, add this to <code>~/.claude/CLAUDE.md</code>:</p>
       ${block(data.agentGuide)}
+      <h2>Run Claude Code from redline</h2>
+      <p>When Claude Code is installed, the Send button runs it. To choose it even when Codex is installed too, add this to <code>~/.config/redline/config.json</code>:</p>
+      ${block('{\n  "agent": "claude"\n}')}
       <details><summary>Show /redline</summary>${block(data.commands.redline)}</details>
       <details><summary>Show /redline-review</summary>${block(data.commands['redline-review'])}</details>`;
   }
@@ -55,7 +58,10 @@
       ${block('[mcp_servers.imagination]\ncommand = "imagination"\nargs = ["mcp"]')}
       <h2>Tell Codex about redline</h2>
       <p>Add this to <code>~/.codex/AGENTS.md</code>, or to <code>AGENTS.md</code> in a repository:</p>
-      ${block(data.agentGuide.replace('Pass `--as <your name>`, for example `--as codex`, unless REDLINE_AGENT is already set.', 'Pass `--as codex` to every redline command that writes.'))}`;
+      ${block(data.agentGuide.replace('Pass `--as <your name>`, for example `--as codex`, unless REDLINE_AGENT is already set.', 'Pass `--as codex` to every redline command that writes.'))}
+      <h2>Run Codex from redline</h2>
+      <p>To have the Send button run Codex, add this to <code>~/.config/redline/config.json</code>. Codex runs in its <code>workspace-write</code> sandbox and doesn't ask you before it acts, so redline can't show approval prompts for it:</p>
+      ${block('{\n  "agent": "codex",\n  "codex": { "model": null, "sandbox": "workspace-write" }\n}')}`;
   }
 
   function other() {
@@ -70,7 +76,11 @@
       <h2>Connect imagination</h2>
       <p>If your agent speaks MCP, start imagination's server over stdio with this command:</p>
       ${block('imagination mcp')}
-      <p>Run <code>imagination claude-config</code> to print the full paths and an HTTP address for clients that connect to a URL.</p>`;
+      <p>Run <code>imagination claude-config</code> to print the full paths and an HTTP address for clients that connect to a URL.</p>
+      <h2>Run your agent from redline</h2>
+      <p>To have the Send button run any command-line agent, add this to <code>~/.config/redline/config.json</code>. redline writes the task to the command's standard input. If the agent takes the task as an argument instead, write <code>{prompt}</code> in that argument:</p>
+      ${block('{\n  "agent": "command",\n  "command": {\n    "name": "Gemini",\n    "command": ["gemini"]\n  }\n}')}
+      <p>The agent runs in your repository, and redline shows each line it prints. redline can't show approval prompts for it, so check your agent's options for which commands it may run without asking, for example to let it run <code>redline</code>. redline sets <code>REDLINE_AGENT</code> from the name, so its comments are tagged with it.</p>`;
   }
 
   function render() {

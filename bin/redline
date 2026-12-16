@@ -13,8 +13,9 @@ const background = require('../lib/background');
 const screens = require('../lib/screens');
 const logins = require('../lib/logins');
 const browserLib = require('../lib/browser');
+const agents = require('../lib/agents');
 
-const HELP = `redline: review git changes locally and leave comments for Claude Code
+const HELP = `redline: review git changes locally and leave comments for your coding agent
 
 Reviewing
   redline [repo-path] [--base <branch> | --commit <sha>] [--no-open]
@@ -33,7 +34,7 @@ The hub
   redline service install [--dry-run] | uninstall | status
       Let launchd keep the hub running, including after you log in (macOS).
 
-Comments (for you and Claude Code)
+Comments (for you and your agent)
   redline list [--ids | --json [--all]]
       Print the open review comments as Markdown. --ids prints one line per comment instead.
   redline resolve <id>...         Mark comments as resolved.
@@ -83,11 +84,18 @@ Setup
   redline setup guide             Print instructions for AGENTS.md or CLAUDE.md, for any agent.
   The Help page in the hub (/help) shows the rest: PATH, imagination and permissions.
 
+Running an agent from the page
+  The Send button runs Claude Code, Codex or any other command-line agent. Set "agent" to claude,
+  codex, command or off in ~/.config/redline/config.json. Without it, redline uses Claude Code or
+  Codex, whichever it finds first. For any other agent, set "agent": "command" and
+  "command": { "name": "Gemini", "command": ["gemini"] }. redline writes the task to the command's
+  standard input, or into any argument that contains {prompt}.
+
 The comment commands accept -C <repo-path> to work on another repository.
 redline never writes into your repositories: everything lives in ${HOME}.
 
 Environment: REDLINE_ROOTS (hub roots, separated by ':', default ~/dev), REDLINE_PORT, REDLINE_HOST,
-REDLINE_CLAUDE=off (hide Send to Claude), REDLINE_HOME (state folder), REDLINE_CONFIG.
+REDLINE_RUNNER (claude, codex, command or off: overrides "agent"), REDLINE_HOME (state folder), REDLINE_CONFIG.
 `;
 
 function parseArgs(argv) {
@@ -156,12 +164,17 @@ async function resolveRoot(cwd) {
   }
 }
 
-function claudeEnabled() {
-  return !['off', '0', 'false', 'no'].includes(String(process.env.REDLINE_CLAUDE || '').toLowerCase());
+function chooseAgent(config) {
+  try {
+    return agents.choose(config);
+  } catch (err) {
+    return fail(err.message);
+  }
 }
 
 async function start(serverOpts, opts, describe) {
-  const { listen, cleanup } = createServer({ context: opts.context, config: loadConfig(), claudeEnabled: claudeEnabled(), ...serverOpts });
+  const config = loadConfig();
+  const { listen, cleanup } = createServer({ context: opts.context, config, agent: chooseAgent(config), ...serverOpts });
   let started;
   try {
     started = await listen({ port: opts.port, host: opts.host });
@@ -189,7 +202,7 @@ async function openInHub(opts) {
 }
 
 async function serve(opts, root) {
-  const probe = createServer({ mode: 'single', root, context: opts.context, config: loadConfig(), claudeEnabled: false });
+  const probe = createServer({ mode: 'single', root, context: opts.context, config: loadConfig() });
   let info;
   try {
     info = await probe.single.initForCli(opts.compare || { mode: 'worktree', ref: null });

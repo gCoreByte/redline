@@ -536,8 +536,8 @@ main { padding: 16px 20px 80vh; min-width: 0; }
   max-width: 260px;
 }
 .view-select[hidden] { display: none; }
-#btn-claude.is-running { background: var(--surface-2); color: var(--text); border-color: var(--border-strong); font-weight: 500; }
-#btn-claude.is-running::before {
+#btn-agent.is-running { background: var(--surface-2); color: var(--text); border-color: var(--border-strong); font-weight: 500; }
+#btn-agent.is-running::before {
   content: "";
   display: inline-block;
   width: 9px;
@@ -702,8 +702,8 @@ button.link:hover { background: transparent; color: var(--accent); }
 }
 .drawer-head { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--border); }
 .drawer-head h2 { margin: 0; font-size: 15px; }
-.claude-status { font-size: 12px; padding: 1px 8px; border-radius: 9px; }
-.claude-status:empty { display: none; }
+.agent-status { font-size: 12px; padding: 1px 8px; border-radius: 9px; }
+.agent-status:empty { display: none; }
 .st-running { background: var(--hunk-bg); color: var(--hunk-ink); }
 .st-done { background: var(--ok-bg); color: var(--ok); }
 .st-failed { background: var(--del-num); color: var(--del-ink); }
@@ -720,7 +720,7 @@ button.link:hover { background: transparent; color: var(--accent); }
   padding: 8px 10px;
   margin-bottom: 8px;
 }
-#claude-form[hidden] { display: none; }
+#agent-form[hidden] { display: none; }
 .seg { display: inline-flex; margin: 0 0 8px; padding: 0; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
 .seg label { position: relative; cursor: pointer; }
 .seg input { position: absolute; opacity: 0; pointer-events: none; }
@@ -728,12 +728,12 @@ button.link:hover { background: transparent; color: var(--accent); }
 .seg label + label span { border-left: 1px solid var(--border); }
 .seg input:checked + span { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .seg input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: -2px; }
-#claude-task { display: flex; }
-#claude-task label { flex: 1; text-align: center; }
-.claude-log { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; display: grid; align-content: start; gap: 6px; font-size: 13px; }
-.claude-log li { padding: 6px 9px; border-radius: var(--radius); background: var(--bg); overflow-wrap: anywhere; }
-.claude-log li p, .claude-log li ul, .claude-log li ol { margin: 0 0 4px; }
-.claude-log li > :last-child { margin-bottom: 0; }
+#agent-task { display: flex; }
+#agent-task label { flex: 1; text-align: center; }
+.agent-log { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; display: grid; align-content: start; gap: 6px; font-size: 13px; }
+.agent-log li { padding: 6px 9px; border-radius: var(--radius); background: var(--bg); overflow-wrap: anywhere; }
+.agent-log li p, .agent-log li ul, .agent-log li ol { margin: 0 0 4px; }
+.agent-log li > :last-child { margin-bottom: 0; }
 .lg-tool { font: 12px/1.45 var(--mono); color: var(--muted); }
 .lg-name { color: var(--accent); font-weight: 600; }
 .lg-error { background: var(--del-bg) !important; color: var(--del-ink); }
@@ -875,7 +875,7 @@ mark { background: var(--sel-num); color: inherit; border-radius: 2px; }
 .perm-detail { display: block; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; background: var(--surface); padding: 5px 8px; border-radius: var(--radius); max-height: 160px; overflow-y: auto; }
 .perm-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .lg-ask { color: var(--warn); }
-#btn-claude.is-waiting { background: var(--warn); border-color: var(--warn); color: #1f1e24; }
+#btn-agent.is-waiting { background: var(--warn); border-color: var(--warn); color: #1f1e24; }
 
 /* ---------- Sketches (imagination) ---------- */
 
@@ -996,3 +996,4 @@ details[open] { display: grid; gap: 6px; }
 .shot-viewer-body img { display: block; margin: 0 auto; max-width: none; border: 1px solid var(--border); background: #fff; }
 .shot-viewer.is-fit .shot-viewer-body img { max-width: 100%; height: auto; }
 body.has-viewer { overflow: hidden; }
+#agent-mode[hidden] { display: none; }

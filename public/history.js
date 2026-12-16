@@ -1,9 +1,9 @@
 'use strict';
 
 (() => {
-  const { FEATURES, api, esc, renderText, renderMarkdown, ago, toast, claudeLogHtml, isAgent, authorTags } = window.Redline;
+  const { AGENT_NAME, FEATURES, api, esc, renderText, renderMarkdown, ago, toast, agentLogHtml, isAgent, authorTags } = window.Redline;
   const $ = (sel) => document.querySelector(sel);
-  const state = { entries: [], patterns: null, claude: null, filter: '', repo: '' };
+  const state = { entries: [], patterns: null, agent: null, filter: '', repo: '' };
   let timer = null;
 
   function where(c) {
@@ -49,17 +49,17 @@
   }
 
   function renderPatterns() {
-    const c = state.claude;
+    const c = state.agent;
     const running = c?.status === 'running' && c.kind === 'patterns';
     const p = state.patterns;
     $('#p-body').innerHTML = p?.text
       ? `${renderMarkdown(p.text)}<p class="hint">Updated ${ago(p.updatedAt)} · saved to <code>${esc(p.path)}</code></p>`
-      : FEATURES.has('claude')
-        ? '<p class="muted">Ask Claude to read your archived comments and list the feedback you give most often, with rules you can paste into CLAUDE.md.</p>'
-        : '<p class="muted">Summarizing with Claude is turned off in this setup. To use it, run <code>redline</code> on your Mac instead of in Docker.</p>';
-    $('#p-log').innerHTML = running || (c?.kind === 'patterns' && c.status === 'failed') ? claudeLogHtml(c.log || []) : '';
+      : FEATURES.has('agent')
+        ? `<p class="muted">Ask ${esc(AGENT_NAME)} to read your archived comments and list the feedback you give most often, with rules you can paste into CLAUDE.md or AGENTS.md.</p>`
+        : '<p class="muted">Running an agent from redline is turned off in this setup. To turn it on, set <code>"agent"</code> in <code>~/.config/redline/config.json</code>, or run <code>redline</code> on your computer instead of in Docker.</p>';
+    $('#p-log').innerHTML = running || (c?.kind === 'patterns' && c.status === 'failed') ? agentLogHtml(c.log || []) : '';
     $('#p-run').disabled = running || !state.entries.length;
-    $('#p-run').textContent = running ? 'Claude is reading…' : p?.text ? 'Summarize again' : 'Summarize with Claude';
+    $('#p-run').textContent = running ? `${AGENT_NAME} is reading…` : p?.text ? 'Summarize again' : `Summarize with ${AGENT_NAME}`;
     const total = state.entries.reduce((n, e) => n + e.comments.length, 0);
     $('#p-hint').textContent = running ? '' : `${total} archived comment${total === 1 ? '' : 's'}`;
   }
@@ -69,12 +69,12 @@
       const data = await api('GET', '/api/history');
       state.entries = data.entries;
       state.patterns = data.patterns;
-      state.claude = await api('GET', '/api/claude');
+      state.agent = await api('GET', '/api/agent');
       const repos = [...new Set(state.entries.map((e) => e.repo))].sort();
       $('#h-repo').innerHTML = `<option value="">All repositories</option>${repos.map((r) => `<option${r === state.repo ? ' selected' : ''}>${esc(r)}</option>`).join('')}`;
       renderList();
       renderPatterns();
-      if (state.claude.status === 'running' && state.claude.kind === 'patterns') watch();
+      if (state.agent.status === 'running' && state.agent.kind === 'patterns') watch();
     } catch (err) {
       $('#h-list').innerHTML = `<div class="empty">Could not load history: ${esc(err.message)}</div>`;
     }
@@ -84,12 +84,12 @@
     clearTimeout(timer);
     timer = setTimeout(async () => {
       try {
-        state.claude = await api('GET', '/api/claude');
-        if (state.claude.status === 'running') {
+        state.agent = await api('GET', '/api/agent');
+        if (state.agent.status === 'running') {
           renderPatterns();
           watch();
         } else {
-          if (state.claude.status === 'failed') toast(state.claude.error || 'Claude stopped before finishing.', 5000);
+          if (state.agent.status === 'failed') toast(state.agent.error || `${AGENT_NAME} stopped before finishing.`, 5000);
           await load();
         }
       } catch {
@@ -100,7 +100,7 @@
 
   $('#p-run').addEventListener('click', async () => {
     try {
-      state.claude = await api('POST', '/api/claude/start', { kind: 'patterns' });
+      state.agent = await api('POST', '/api/agent/start', { kind: 'patterns' });
       renderPatterns();
       watch();
     } catch (err) {

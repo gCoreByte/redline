@@ -12,7 +12,7 @@ const http = require('node:http');
 const test = require('node:test');
 const { execFileSync } = require('node:child_process');
 const { createServer } = require('../lib/server');
-const { ClaudeRunner } = require('../lib/claude');
+const agents = require('../lib/agents');
 const store = require('../lib/store');
 
 const TOKEN = 'a'.repeat(48);
@@ -69,7 +69,7 @@ test('sketches attach to a review, link to comments and reach Claude through red
   await new Promise((r) => fake.server.listen(0, '127.0.0.1', r));
   process.env.IMAGINATION_URL = `http://127.0.0.1:${fake.server.address().port}`;
   const dir = sandbox();
-  const app = createServer({ mode: 'single', root: dir, context: 3, config: { claude: { bin: 'claude', allowedTools: [] } }, claudeEnabled: false });
+  const app = createServer({ mode: 'single', root: dir, context: 3, config: { claude: { bin: 'claude', allowedTools: [] } } });
   const { url } = await app.listen({ port: 0, host: '127.0.0.1' });
   try {
     const page = await fetch(url).then((r) => r.text());
@@ -119,19 +119,22 @@ test('sketches attach to a review, link to comments and reach Claude through red
   }
 });
 
-test('Claude runs get the imagination MCP server next to the permission server', async () => {
+test('Claude runs get the imagination MCP server and only the tools they need', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'redline-mcp-'));
   const argsFile = path.join(dir, 'args.json');
   const bin = path.join(dir, 'fake-claude');
   fs.writeFileSync(bin, `#!${process.execPath}\nrequire('fs').writeFileSync(${JSON.stringify(argsFile)}, JSON.stringify(process.argv.slice(2)));\nprocess.stdin.resume();\nprocess.stdin.on('end', () => console.log(JSON.stringify({ type: 'result', result: 'ok' })));\n`, { mode: 0o755 });
-  const runner = new ClaudeRunner({ root: dir, config: { claude: { bin } } });
+  const config = { claude: { bin } };
+  const runner = new agents.AgentRunner({ root: dir, config });
   await new Promise((resolve) => {
-    runner.start({ kind: 'sketch', prompt: 'x', cwd: dir, mcpServers: { imagination: { command: 'imagination', args: ['mcp'] } }, onDone: resolve });
+    runner.start(agents.choose({ ...config, agent: 'claude' }, {}), {
+      kind: 'sketch', prompt: 'x', cwd: dir, mcpServers: { imagination: { command: 'imagination', args: ['mcp'] } }, mcpTools: [{ server: 'imagination', tool: 'read_sketch' }], onDone: resolve,
+    });
   });
   const args = JSON.parse(fs.readFileSync(argsFile, 'utf8'));
   assert.ok(args.includes('--strict-mcp-config'));
-  const config = JSON.parse(args[args.indexOf('--mcp-config') + 1]);
-  assert.deepEqual(config.mcpServers.imagination, { command: 'imagination', args: ['mcp'] });
+  assert.deepEqual(JSON.parse(args[args.indexOf('--mcp-config') + 1]).mcpServers.imagination, { command: 'imagination', args: ['mcp'] });
+  assert.equal(args[args.indexOf('--allowedTools') + 1], 'mcp__imagination__read_sketch');
   assert.match(runner.snapshot().log[0].text, /build what the sketches show/);
   fs.rmSync(dir, { recursive: true, force: true });
 });

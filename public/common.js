@@ -4,6 +4,13 @@
   const TOKEN = document.querySelector('meta[name="redline-token"]').content;
   const BASE = document.querySelector('meta[name="redline-base"]')?.content || '';
   const FEATURES = new Set((document.querySelector('meta[name="redline-features"]')?.content || '').split(',').filter(Boolean));
+  let AGENT = null;
+  try {
+    AGENT = JSON.parse(document.querySelector('meta[name="redline-agent"]')?.content || 'null');
+  } catch {
+    AGENT = null;
+  }
+  const AGENT_NAME = AGENT ? AGENT.name : 'your agent';
 
   async function api(method, url, body, base = BASE) {
     const headers = { 'X-Redline-Token': TOKEN };
@@ -144,7 +151,7 @@
     toastTimer = setTimeout(() => { el.hidden = true; }, ms);
   }
 
-  function claudeLogHtml(entries) {
+  function agentLogHtml(entries) {
     return entries.map((e) => {
       if (e.t === 'tool') return `<li class="lg-tool"><span class="lg-name">${esc(e.name)}</span> ${esc(e.text)}</li>`;
       if (e.t === 'error') return `<li class="lg-error">${esc(e.text)}</li>`;
@@ -156,5 +163,5 @@
   }
 
   applyChrome();
-  window.Redline = { BASE, FEATURES, api, esc, inline, renderText, isAgent, authorLabel, authorTags, renderMarkdown, ago, fragment, toast, claudeLogHtml };
+  window.Redline = { BASE, FEATURES, AGENT, AGENT_NAME, api, esc, inline, renderText, isAgent, authorLabel, authorTags, renderMarkdown, ago, fragment, toast, agentLogHtml };
 })();

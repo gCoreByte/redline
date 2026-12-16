@@ -1,7 +1,8 @@
 'use strict';
 
 (() => {
-  const { FEATURES, api, esc, renderText, ago, fragment, toast, claudeLogHtml, isAgent, authorLabel, authorTags } = window.Redline;
+  const { FEATURES, AGENT, AGENT_NAME, api, esc, renderText, ago, fragment, toast, agentLogHtml, isAgent, authorLabel, authorTags } = window.Redline;
+  const AGENT_TITLE = AGENT_NAME.charAt(0).toUpperCase() + AGENT_NAME.slice(1);
   const SET = FEATURES.has('set');
   const SKETCHES = FEATURES.has('sketches') && !SET;
   if (SET) document.getElementById('screens-link')?.setAttribute('hidden', '');
@@ -9,8 +10,8 @@
   const LARGE_FILE_LINES = 1500;
   const EXPAND_STEP = 20;
   const POLL_MS = 3000;
-  const CLAUDE_POLL_MS = 1500;
-  const CLAUDE_PROMPT = 'Run `redline list` in this repository and address every open review comment it prints. After handling a comment, run `redline resolve <id>`. If you disagree or need more information, run `redline reply <id> "<your note>"` instead and leave the comment open.';
+  const AGENT_POLL_MS = 1500;
+  const FIX_PROMPT = 'Run `redline list` in this repository and address every open review comment it prints. After handling a comment, run `redline resolve <id>`. If you disagree or need more information, run `redline reply <id> "<your note>"` instead and leave the comment open.';
   const REVIEW_PROMPT = 'Review the changes in this repository and flag problems for me as redline comments. Don\'t edit any files. Run `redline diff` to see the changes under review and `redline list --json --all` to see the comments already left. For each problem, run `redline comment <file>:<line> --kind issue|suggestion|question|nit \'<text>\'` (add `--old` for removed lines, leave out the line for a whole-file comment, or use `--general`). Run `redline --help` for details.';
   const STATUS = {
     M: ['M', 'mod', 'Modified'],
@@ -34,7 +35,7 @@
     navKey: null,
     repos: [],
     since: null,
-    claude: null,
+    agent: null,
     lastRound: null,
     collapsed: new Set(),
     expanded: new Set(),
@@ -117,7 +118,7 @@
       }).join('')}`;
       select.value = state.since ? String(state.since) : '';
     }
-    renderClaudeButton();
+    renderAgentButton();
   }
 
   function renderSidebar() {
@@ -203,7 +204,7 @@
 
   function sketchPanelHtml() {
     return `<section class="panel sketches"><h2>Sketches</h2>
-      <p class="muted">Claude reads these sketches when you send the review to it. Click Build the sketches in the Claude panel to have Claude build them.</p>
+      <p class="muted">${esc(AGENT_TITLE)} reads these sketches when you send the review to it. To have it build them, click Build the sketches in the ${esc(AGENT_NAME)} panel.</p>
       <div class="sketch-grid">${state.sketches.map((sk) => sketchCardHtml(sk, { detach: true })).join('')}</div></section>`;
   }
 
@@ -404,7 +405,7 @@
     const canSuggest = (d.kind === 'line' && d.side === 'new') || (d.kind === 'edit' && commentByKey(d.id)?.side === 'new' && commentByKey(d.id)?.startLine != null);
     return `<div class="draft">
       <div class="draft-label">${draftLabel(d)}${SET && d.kind === 'general' ? ` in <select class="draft-repo" aria-label="Repository">${state.repos.map((r) => `<option value="${esc(r.id)}"${r.id === (d.repoId || state.repos[0]?.id) ? ' selected' : ''}>${esc(r.name)}</option>`).join('')}</select>` : ''}</div>
-      <textarea rows="4" placeholder="What should Claude change here? Markdown \`code\` and code fences are fine.">${esc(d.text)}</textarea>
+      <textarea rows="4" placeholder="What should change here? Markdown \`code\` and code fences are fine.">${esc(d.text)}</textarea>
       <div class="draft-actions">
         ${canSuggest ? `<button class="ghost sm" data-act="suggest" title="Insert the selected lines as an editable suggestion">± Suggest change</button>` : ''}
         <span class="hint">Press ${MOD}+Enter to save or Esc to cancel.</span>
@@ -944,18 +945,18 @@
         case 'copy':
           await navigator.clipboard.writeText(SET
             ? `These review comments cover several repositories:\n${state.repos.map((r) => `- ${r.name}: ${r.root}`).join('\n')}\n\nFor each repository, run \`redline list -C <path>\` and address every open review comment it prints. After handling a comment, run \`redline resolve -C <path> <id>\`. If you disagree or need more information, run \`redline reply -C <path> <id> "<your note>"\` instead and leave the comment open.`
-            : CLAUDE_PROMPT);
-          toast('Prompt copied. Paste it into Claude Code in this repository.');
+            : FIX_PROMPT);
+          toast('Prompt copied. Paste it into your agent in this repository.');
           break;
         case 'copy-review':
           await navigator.clipboard.writeText(SET
             ? `${REVIEW_PROMPT.replace(/`redline (diff|list|comment)/g, '`redline $1 -C <path>')}\n\nThe changes span these repositories:\n${state.repos.map((r) => `- ${r.name}: ${r.root}`).join('\n')}`
             : REVIEW_PROMPT);
-          toast('Review prompt copied. Paste it into Claude Code in this repository.');
+          toast('Review prompt copied. Paste it into your agent in this repository.');
           break;
-        case 'claude-review':
-          setClaudeTask('audit');
-          openClaudePanel();
+        case 'agent-review':
+          setAgentTask('audit');
+          openAgentPanel();
           break;
         case 'round': {
           if (state.repo.target) return toast('Review rounds only work when reviewing the working tree.');
@@ -996,29 +997,29 @@
     }
   }
 
-  // ---------- Claude ----------
+  // ---------- agent runs ----------
 
-  let claudeTimer = null;
+  let agentTimer = null;
 
   const seenPermissions = new Set();
 
-  function renderClaudeButton() {
-    const btn = $('#btn-claude');
-    const running = state.claude?.status === 'running' && ['review', 'audit', 'sketch'].includes(state.claude.kind);
-    const waiting = running && state.claude.pending?.length > 0;
+  function renderAgentButton() {
+    const btn = $('#btn-agent');
+    const running = state.agent?.status === 'running' && ['review', 'audit', 'sketch'].includes(state.agent.kind);
+    const waiting = running && state.agent.pending?.length > 0;
     btn.classList.toggle('is-running', running && !waiting);
     btn.classList.toggle('is-waiting', waiting);
-    btn.textContent = waiting ? 'Claude needs your approval' : running ? ({ audit: 'Claude is reviewing…', sketch: 'Claude is building…' }[state.claude.kind] || 'Claude is working…') : 'Send to Claude';
+    btn.textContent = waiting ? `${AGENT_TITLE} needs your approval` : running ? `${AGENT_TITLE} ${{ audit: 'is reviewing…', sketch: 'is building…' }[state.agent.kind] || 'is working…'}` : `Send to ${AGENT_NAME}`;
     const base = document.title.replace(/^\(!\) /, '');
     document.title = waiting ? `(!) ${base}` : base;
   }
 
   function renderPermissions() {
-    const pending = state.claude?.status === 'running' ? state.claude.pending || [] : [];
+    const pending = state.agent?.status === 'running' ? state.agent.pending || [] : [];
     const signature = pending.map((p) => p.id).join(',');
-    if ($('#claude-perms').dataset.signature === signature) return;
-    $('#claude-perms').dataset.signature = signature;
-    $('#claude-perms').innerHTML = pending.map((p) => `<div class="perm" data-perm="${esc(p.id)}">
+    if ($('#agent-perms').dataset.signature === signature) return;
+    $('#agent-perms').dataset.signature = signature;
+    $('#agent-perms').innerHTML = pending.map((p) => `<div class="perm" data-perm="${esc(p.id)}">
         <div class="perm-title">${esc(p.title)}</div>
         <code class="perm-detail">${esc(p.detail)}</code>
         <div class="perm-actions">
@@ -1031,85 +1032,73 @@
     const fresh = pending.filter((p) => !seenPermissions.has(p.id));
     fresh.forEach((p) => seenPermissions.add(p.id));
     if (fresh.length) {
-      if ($('#claude-panel').hidden) openClaudePanel();
-      toast('Claude is waiting for your approval in the Claude panel.', 5000);
+      if ($('#agent-panel').hidden) openAgentPanel();
+      toast(`${AGENT_TITLE} is waiting for your approval in the ${AGENT_NAME} panel.`, 5000);
     }
   }
 
   async function decidePermission(id, decision) {
     try {
-      state.claude = await api('POST', '/api/claude/permission', { id, decision });
-      renderClaudeButton();
-      renderClaudePanel();
+      state.agent = await api('POST', '/api/agent/permission', { id, decision });
+      renderAgentButton();
+      renderAgentPanel();
     } catch (err) {
       toast(err.message);
     }
   }
 
-  function renderClaudePanel() {
-    const c = state.claude || { status: 'idle', log: [] };
+  function renderAgentPanel() {
+    const c = state.agent || { status: 'idle', log: [] };
     const running = c.status === 'running';
-    $('#claude-form').hidden = running;
+    $('#agent-form').hidden = running;
     renderPermissions();
-    $('#claude-status').textContent = { idle: '', running: c.kind === 'audit' ? 'Reviewing…' : 'Working…', done: 'Finished', failed: 'Failed' }[c.status] || '';
-    $('#claude-status').className = `claude-status st-${c.status}`;
-    const ready = { audit: changedFiles().length, sketch: state.sketches.length }[claudeTask()] ?? openComments().length;
-    $('#claude-hint').textContent = claudeHint();
-    $('#claude-start').disabled = !ready || running;
-    const log = $('#claude-log');
+    $('#agent-status').textContent = { idle: '', running: c.kind === 'audit' ? 'Reviewing…' : 'Working…', done: 'Finished', failed: 'Failed' }[c.status] || '';
+    $('#agent-status').className = `agent-status st-${c.status}`;
+    const ready = { audit: changedFiles().length, sketch: state.sketches.length }[agentTask()] ?? openComments().length;
+    $('#agent-hint').textContent = agentHint();
+    $('#agent-start').disabled = !ready || running;
+    const log = $('#agent-log');
     const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
-    log.innerHTML = ['review', 'audit', 'sketch'].includes(c.kind) || running ? claudeLogHtml(c.log || []) : '';
+    log.innerHTML = ['review', 'audit', 'sketch'].includes(c.kind) || running ? agentLogHtml(c.log || []) : '';
     if (atBottom) log.scrollTop = log.scrollHeight;
     const actions = [];
-    if (running) actions.push('<button class="ghost" data-claude="stop">Stop Claude</button>');
+    if (running) actions.push(`<button class="ghost" data-agent="stop">Stop ${esc(AGENT_NAME)}</button>`);
     if (!running && (c.kind === 'review' || c.kind === 'sketch') && c.status !== 'idle' && state.lastRound && !state.repo.target) {
-      actions.push(`<button class="primary" data-claude="show-changes">Show what Claude changed</button>`);
+      actions.push(`<button class="primary" data-agent="show-changes">Show what ${esc(AGENT_NAME)} changed</button>`);
     }
     if (!running && c.costUsd != null) actions.push(`<span class="hint">Cost: $${c.costUsd.toFixed(2)}</span>`);
-    $('#claude-actions').innerHTML = actions.join('');
+    $('#agent-actions').innerHTML = actions.join('');
   }
 
-  function claudeHint() {
-    if (claudeTask() === 'sketch') {
+  function agentHint() {
+    if (agentTask() === 'sketch') {
       const n = state.sketches.length;
-      return n ? `Claude will build what ${n === 1 ? 'the attached sketch shows' : `the ${n} attached sketches show`}, and handle open comments too.` : 'Attach a sketch first: open the ⋯ menu and click Attach a sketch.';
+      return n ? `${AGENT_TITLE} will build what ${n === 1 ? 'the attached sketch shows' : `the ${n} attached sketches show`}, and handle open comments too.` : 'Attach a sketch first: open the ⋯ menu and click Attach a sketch.';
     }
-    if (claudeTask() === 'audit') {
+    if (agentTask() === 'audit') {
       const n = changedFiles().length;
-      return n ? `Claude will review ${n} changed file${n === 1 ? '' : 's'}.` : 'There are no changes to review.';
+      return n ? `${AGENT_TITLE} will review ${n} changed file${n === 1 ? '' : 's'}.` : 'There are no changes to review.';
     }
     const open = openComments();
     if (!open.length) return 'Add a comment first.';
     const flagged = open.filter(isAgent).length;
-    return `${open.length} open comment${open.length === 1 ? '' : 's'}${flagged ? ` (${flagged} flagged by Claude)` : ''} will be sent.`;
+    return `${open.length} open comment${open.length === 1 ? '' : 's'}${flagged ? ` (${flagged} flagged by an agent)` : ''} will be sent.`;
   }
 
-  function openClaudePanel() {
-    if (!taskPicked) setClaudeTask(openComments().some((c) => !isAgent(c)) ? 'review' : 'audit');
-    $('#claude-panel').hidden = false;
+  function openAgentPanel() {
+    if (!taskPicked) setAgentTask(openComments().some((c) => !isAgent(c)) ? 'review' : 'audit');
+    $('#agent-panel').hidden = false;
     document.body.classList.add('has-drawer');
-    renderClaudePanel();
-    if (state.claude?.status !== 'running') $('#claude-instructions').focus();
+    renderAgentPanel();
+    if (state.agent?.status !== 'running') $('#agent-instructions').focus();
   }
 
-  function closeClaudePanel() {
-    $('#claude-panel').hidden = true;
+  function closeAgentPanel() {
+    $('#agent-panel').hidden = true;
     document.body.classList.remove('has-drawer');
   }
 
-  const MODE_KEY = 'redline.claudeMode';
-  const MODE_HELP = {
-    acceptEdits: 'Claude edits files and resolves or replies to each comment. For anything else, such as running a command or reading another repository, it asks you here first. To allow something in every run, add it to <code>claude.allowedTools</code> in <code>~/.config/redline/config.json</code>.',
-    auto: 'Claude edits files and resolves or replies to each comment. Claude Code\'s auto mode lets it run commands and read other files without asking you, and blocks actions that look risky or go beyond what your comments ask for.',
-  };
-  const AUDIT_HELP = {
-    acceptEdits: 'Claude reads the changes and flags bugs, risks and questions as comments marked <b>Claude</b>. It can\'t edit files. For anything beyond reading the repository, such as running a command, it asks you here first. Reply to a flag, resolve it to dismiss it, or leave it open and send it back to Claude to fix.',
-    auto: 'Claude reads the changes and flags bugs, risks and questions as comments marked <b>Claude</b>. It can\'t edit files, but auto mode lets it run read-only commands such as your tests without asking you. Reply to a flag, resolve it to dismiss it, or leave it open and send it back to Claude to fix.',
-  };
-  const SKETCH_HELP = {
-    acceptEdits: 'Claude reads each attached sketch and its comments in imagination, builds it in this repository, and replies on the sketch when something is unclear. For anything beyond editing files here, it asks you first.',
-    auto: 'Claude reads each attached sketch and its comments in imagination, builds it in this repository, and replies on the sketch when something is unclear. Claude Code\'s auto mode lets it run commands without asking you, and blocks actions that look risky.',
-  };
+  const MODE_KEY = `redline.agentMode.${AGENT ? AGENT.id : 'none'}`;
   const TASK_PLACEHOLDER = {
     sketch: 'Extra instructions (optional), e.g. Put the new page under the settings section.',
     review: 'Extra instructions (optional), e.g. Run the specs for anything you touch.',
@@ -1117,86 +1106,91 @@
   };
   let taskPicked = false;
 
-  function claudeMode() {
-    return $('#claude-mode input:checked')?.value || 'acceptEdits';
+  function agentMode() {
+    return $('#agent-mode input:checked')?.value || AGENT?.defaultMode || '';
   }
 
-  function claudeTask() {
-    return $('#claude-task input:checked')?.value || 'review';
+  function agentTask() {
+    return $('#agent-task input:checked')?.value || 'review';
   }
 
-  function renderClaudeHelp() {
-    const task = claudeTask();
-    $('#claude-mode-help').innerHTML = ({ audit: AUDIT_HELP, sketch: SKETCH_HELP }[task] || MODE_HELP)[claudeMode()];
-    $('#claude-instructions').placeholder = TASK_PLACEHOLDER[task];
-    $('#claude-start').textContent = { audit: 'Start review', sketch: 'Start building' }[task] || 'Start';
+  function renderAgentHelp() {
+    const task = agentTask();
+    const help = AGENT ? AGENT.help[task] || AGENT.help.review : null;
+    $('#agent-mode-help').innerHTML = help ? help[agentMode()] || '' : '';
+    $('#agent-instructions').placeholder = TASK_PLACEHOLDER[task];
+    $('#agent-start').textContent = { audit: 'Start review', sketch: 'Start building' }[task] || 'Start';
   }
 
-  function setClaudeTask(task) {
+  function setAgentTask(task) {
     taskPicked = true;
-    $(`#claude-task input[value="${task}"]`).checked = true;
-    renderClaudeHelp();
-    if (!$('#claude-panel').hidden) renderClaudePanel();
+    $(`#agent-task input[value="${task}"]`).checked = true;
+    renderAgentHelp();
+    if (!$('#agent-panel').hidden) renderAgentPanel();
   }
 
-  function initClaudeMode() {
+  function initAgentMode() {
     let saved = null;
     try {
       saved = localStorage.getItem(MODE_KEY);
     } catch {
       saved = null;
     }
-    const mode = MODE_HELP[saved] ? saved : (FEATURES.has('auto-mode') ? 'auto' : 'acceptEdits');
-    $(`#claude-mode input[value="${mode}"]`).checked = true;
-    renderClaudeHelp();
-    $('#claude-task').addEventListener('change', () => setClaudeTask(claudeTask()));
-    $('#claude-mode').addEventListener('change', () => {
-      renderClaudeHelp();
+    if (!AGENT) return;
+    $('#agent-mode').innerHTML = AGENT.modes.map((m) => `<label><input type="radio" name="agent-mode" value="${esc(m.id)}"><span>${esc(m.label)}</span></label>`).join('');
+    $('#agent-mode').hidden = AGENT.modes.length < 2;
+    const mode = AGENT.modes.some((m) => m.id === saved) ? saved : AGENT.defaultMode;
+    $(`#agent-mode input[value="${mode}"]`).checked = true;
+    renderAgentHelp();
+    $('#agent-task').addEventListener('change', () => setAgentTask(agentTask()));
+    $('#agent-mode').addEventListener('change', () => {
+      renderAgentHelp();
       try {
-        localStorage.setItem(MODE_KEY, claudeMode());
+        localStorage.setItem(MODE_KEY, agentMode());
       } catch {
         // per-browser convenience only
       }
     });
   }
 
-  async function startClaude() {
+  async function startAgent() {
     try {
-      const snap = await api('POST', '/api/claude/start', { kind: claudeTask(), instructions: $('#claude-instructions').value, permissionMode: claudeMode() });
-      state.claude = snap;
+      const snap = await api('POST', '/api/agent/start', { kind: agentTask(), instructions: $('#agent-instructions').value, permissionMode: agentMode() });
+      state.agent = snap;
       if (snap.round) {
         state.lastRound = snap.round.n;
         state.rounds.push(snap.round);
       }
       renderHeader();
-      renderClaudePanel();
-      watchClaude();
+      renderAgentPanel();
+      watchAgent();
     } catch (err) {
       toast(err.message);
     }
   }
 
-  function watchClaude() {
-    clearTimeout(claudeTimer);
-    claudeTimer = setTimeout(async () => {
+  function watchAgent() {
+    clearTimeout(agentTimer);
+    agentTimer = setTimeout(async () => {
       try {
-        const prev = state.claude?.status;
-        state.claude = await api('GET', '/api/claude');
-        renderClaudeButton();
-        renderClaudePanel();
-        if (state.claude.status === 'running') {
-          watchClaude();
+        const prev = state.agent?.status;
+        state.agent = await api('GET', '/api/agent');
+        renderAgentButton();
+        renderAgentPanel();
+        if (state.agent.status === 'running') {
+          watchAgent();
         } else if (prev === 'running') {
-          const done = state.claude.status === 'done';
-          if (state.claude.kind === 'sketch') toast(done ? 'Claude finished building. Click Show what Claude changed in the Claude panel to review its edits.' : 'Claude stopped before finishing.', 5000);
-          else if (state.claude.kind === 'audit') toast(done ? 'Claude finished its review. Press N to step through its comments.' : 'Claude stopped before finishing its review.', 5000);
-          else toast(done ? 'Claude finished. Click Show what Claude changed in the Claude panel to review its edits.' : 'Claude stopped before finishing.', 5000);
+          const done = state.agent.status === 'done';
+          const show = `Click Show what ${AGENT_NAME} changed in the ${AGENT_NAME} panel to review its edits.`;
+          if (state.agent.kind === 'sketch') toast(done ? `${AGENT_TITLE} finished building. ${show}` : `${AGENT_TITLE} stopped before finishing.`, 5000);
+          else if (state.agent.kind === 'audit') toast(done ? `${AGENT_TITLE} finished its review. Press N to step through its comments.` : `${AGENT_TITLE} stopped before finishing its review.`, 5000);
+          else toast(done ? `${AGENT_TITLE} finished. ${show}` : `${AGENT_TITLE} stopped before finishing.`, 5000);
           if (!state.draft) await load();
         }
       } catch {
-        watchClaude();
+        watchAgent();
       }
-    }, CLAUDE_POLL_MS);
+    }, AGENT_POLL_MS);
   }
 
   // ---------- events ----------
@@ -1214,10 +1208,10 @@
       permBtn.disabled = true;
       return decidePermission(permBtn.closest('[data-perm]').dataset.perm, permBtn.dataset.permDecision);
     }
-    const claudeBtn = e.target.closest('[data-claude]');
-    if (claudeBtn) {
-      if (claudeBtn.dataset.claude === 'stop') api('POST', '/api/claude/stop').catch((err) => toast(err.message));
-      if (claudeBtn.dataset.claude === 'show-changes') setView(state.lastRound);
+    const agentBtn = e.target.closest('[data-agent]');
+    if (agentBtn) {
+      if (agentBtn.dataset.agent === 'stop') api('POST', '/api/agent/stop').catch((err) => toast(err.message));
+      if (agentBtn.dataset.agent === 'show-changes') setView(state.lastRound);
       return undefined;
     }
 
@@ -1282,16 +1276,16 @@
       }
       return;
     }
-    if (e.target.id === 'claude-instructions' && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+    if (e.target.id === 'agent-instructions' && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
-      startClaude();
+      startAgent();
       return;
     }
     if (e.key === 'Escape') {
       if (!$('#compare-pop').hidden) return void ($('#compare-pop').hidden = true);
       if (!$('#pin-pop').hidden) return void ($('#pin-pop').hidden = true);
       if (!$('#menu').hidden) return void ($('#menu').hidden = true);
-      if (!$('#claude-panel').hidden) return closeClaudePanel();
+      if (!$('#agent-panel').hidden) return closeAgentPanel();
     }
     if (e.target.matches('input, textarea, select')) {
       if (e.key === 'Escape') e.target.blur();
@@ -1303,7 +1297,7 @@
     else if (e.key === 'n') jumpToComment(1);
     else if (e.key === 'p') jumpToComment(-1);
     else if (e.key === 'Escape') {
-      if (!$('#claude-panel').hidden) closeClaudePanel();
+      if (!$('#agent-panel').hidden) closeAgentPanel();
       else cancelDraft();
     }
   });
@@ -1337,10 +1331,10 @@
     menu.hidden = !menu.hidden;
     $('#btn-menu').setAttribute('aria-expanded', String(!menu.hidden));
   });
-  $('#btn-claude').addEventListener('click', () => ($('#claude-panel').hidden ? openClaudePanel() : closeClaudePanel()));
-  $('#claude-close').addEventListener('click', closeClaudePanel);
-  $('#claude-start').addEventListener('click', startClaude);
-  initClaudeMode();
+  $('#btn-agent').addEventListener('click', () => ($('#agent-panel').hidden ? openAgentPanel() : closeAgentPanel()));
+  $('#agent-close').addEventListener('click', closeAgentPanel);
+  $('#agent-start').addEventListener('click', startAgent);
+  initAgentMode();
 
   // ---------- loading & live updates ----------
 
@@ -1360,19 +1354,19 @@
       state.repos = data.repos || [];
       state.rounds = data.rounds || [];
       state.since = data.view.since;
-      state.claude = data.claude;
+      state.agent = data.agent;
       state.sketches = data.sketches || [];
       state.sketchInfo = data.sketchInfo || {};
       if (!state.lastRound && state.rounds.length) state.lastRound = state.rounds[state.rounds.length - 1].n;
       if (first) state.files.filter((f) => lineCount(f) > LARGE_FILE_LINES).forEach((f) => state.collapsed.add(fkey(f)));
       document.title = `redline · ${data.repo.name}`;
       render();
-      if (!$('#claude-panel').hidden) renderClaudePanel();
-      if (state.claude?.status === 'running') watchClaude();
-      if (first && location.hash === '#claude' && FEATURES.has('claude')) {
+      if (!$('#agent-panel').hidden) renderAgentPanel();
+      if (state.agent?.status === 'running') watchAgent();
+      if (first && location.hash === '#agent' && FEATURES.has('agent')) {
         window.history.replaceState(null, '', location.pathname + location.search);
-        if (state.claude?.kind === 'sketch') setClaudeTask('sketch');
-        openClaudePanel();
+        if (state.agent?.kind === 'sketch') setAgentTask('sketch');
+        openAgentPanel();
       }
       window.scrollTo(0, y);
       $('#banner').hidden = true;
@@ -1396,7 +1390,7 @@
         await load();
         return;
       }
-      if (fp.files !== state.fp.files && state.claude?.status !== 'running') {
+      if (fp.files !== state.fp.files && state.agent?.status !== 'running') {
         $('#banner-text').textContent = 'Files changed on disk since this diff was loaded.';
         $('#btn-banner-reload').hidden = false;
         $('#banner').hidden = false;

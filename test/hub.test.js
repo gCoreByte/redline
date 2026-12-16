@@ -50,7 +50,7 @@ test('hub registers repositories only through the token-protected API', async ()
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'redline-hub-')));
   const outside = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'redline-outside-')));
   repo(outside);
-  const app = createServer({ mode: 'hub', roots: [root], context: 3, config: { claude: { bin: 'claude', allowedTools: [] } }, claudeEnabled: false });
+  const app = createServer({ mode: 'hub', roots: [root], context: 3, config: { claude: { bin: 'claude', allowedTools: [] } } });
   const { url } = await app.listen({ port: 0, host: '127.0.0.1' });
   try {
     const open = await fetch(`${url}open?path=${encodeURIComponent(outside)}`, { redirect: 'manual' });

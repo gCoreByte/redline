@@ -11,13 +11,13 @@ RUN npm ci --omit=dev && npm cache clean --force
 COPY bin ./bin
 COPY lib ./lib
 COPY public ./public
-COPY claude ./claude
+COPY prompts ./prompts
 RUN ln -s /app/bin/redline /usr/local/bin/redline
 
 ENV NODE_ENV=production \
     REDLINE_HOST=0.0.0.0 \
     REDLINE_PORT=4711 \
-    REDLINE_CLAUDE=off \
+    REDLINE_RUNNER=off \
     REDLINE_DOCKER=1
 
 USER node
